@@ -3,6 +3,7 @@
 from collections.abc import Iterator, Sequence
 from typing import Protocol
 
+from torch._higher_order_ops.invoke_leaf_function import reset_makefx_module_storage
 import torchvision.transforms as transforms
 from torch.utils.data import Sampler
 
@@ -19,6 +20,8 @@ class _HasTargets(Protocol):
 def get_train_transforms(
     image_size: tuple[int, int] = (128, 128),
 ) -> transforms.Compose:
+
+
     """Returns data augmentation transforms for training face embeddings.
 
     Args:
@@ -38,8 +41,13 @@ def get_train_transforms(
           aligns input pixel distributions with pretrained ``resnet18`` and
           ``mobilenet_v3_small`` backbones.
     """
-    raise NotImplementedError
+    flipper = transforms.RandomHorizontalFlip(0.4)
+    jitterer = transforms.ColorJitter(0.1, 0.1)
+    resizer = transforms.Resize(image_size)
+    tensorer = transforms.ToTensor()
+    normalizer = transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)
 
+    return transforms.Compose((flipper, jitterer, resizer, tensorer, normalizer))
 
 def get_eval_transforms(
     image_size: tuple[int, int] = (128, 128),
@@ -56,7 +64,11 @@ def get_eval_transforms(
         - **Determinism:** Random augmentations are omitted so gallery templates and probe
           queries map to reproducible points on the embedding hypersphere.
     """
-    raise NotImplementedError
+
+    resizer = transforms.Resize(image_size)
+    tensorer = transforms.ToTensor()
+    normalizer = transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)
+    return transforms.Compose((resizer, tensorer, normalizer))
 
 
 def build_identity_index_map(dataset: _HasTargets) -> dict[int, list[int]]:
@@ -69,8 +81,14 @@ def build_identity_index_map(dataset: _HasTargets) -> dict[int, list[int]]:
     Returns:
         Dictionary mapping ``identity_id -> list[dataset_index]``.
     """
-    raise NotImplementedError
+    result = dict()
 
+    for (path, label) in dataset.samples:
+        if result[label].empty():
+            result[label] = list()
+        result[label].append(path)
+    
+    return result
 
 class PKBatchSampler(Sampler[list[int]]):
     """Samples P distinct identities with K images each per mini-batch.
