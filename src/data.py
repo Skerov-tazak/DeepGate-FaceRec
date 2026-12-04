@@ -3,7 +3,6 @@
 from collections.abc import Iterator, Sequence
 from typing import Protocol
 
-from torch._higher_order_ops.invoke_leaf_function import reset_makefx_module_storage
 import torchvision.transforms as transforms
 from torch.utils.data import Sampler
 
@@ -20,8 +19,6 @@ class _HasTargets(Protocol):
 def get_train_transforms(
     image_size: tuple[int, int] = (128, 128),
 ) -> transforms.Compose:
-
-
     """Returns data augmentation transforms for training face embeddings.
 
     Args:
@@ -41,13 +38,14 @@ def get_train_transforms(
           aligns input pixel distributions with pretrained ``resnet18`` and
           ``mobilenet_v3_small`` backbones.
     """
-    flipper = transforms.RandomHorizontalFlip(0.4)
+    flipper = transforms.RandomHorizontalFlip(0.5)
     jitterer = transforms.ColorJitter(0.1, 0.1)
+    croper = transforms.CenterCrop(())
     resizer = transforms.Resize(image_size)
     tensorer = transforms.ToTensor()
     normalizer = transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)
 
-    return transforms.Compose((flipper, jitterer, resizer, tensorer, normalizer))
+    return transforms.Compose((croper, flipper, jitterer, resizer, tensorer, normalizer))
 
 def get_eval_transforms(
     image_size: tuple[int, int] = (128, 128),
@@ -65,10 +63,11 @@ def get_eval_transforms(
           queries map to reproducible points on the embedding hypersphere.
     """
 
+    croper = transforms.CenterCrop(())
     resizer = transforms.Resize(image_size)
     tensorer = transforms.ToTensor()
     normalizer = transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)
-    return transforms.Compose((resizer, tensorer, normalizer))
+    return transforms.Compose((croper, resizer, tensorer, normalizer))
 
 
 def build_identity_index_map(dataset: _HasTargets) -> dict[int, list[int]]:
@@ -81,12 +80,13 @@ def build_identity_index_map(dataset: _HasTargets) -> dict[int, list[int]]:
     Returns:
         Dictionary mapping ``identity_id -> list[dataset_index]``.
     """
-    result = dict()
+    result = {}
 
-    for (path, label) in dataset.samples:
-        if result[label].empty():
-            result[label] = list()
-        result[label].append(path)
+    for i, item in enumerate(dataset.targets):
+        if item not in result:
+            result.update({item: [i]})
+        else:
+            result[item].append(i)
     
     return result
 
