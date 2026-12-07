@@ -31,10 +31,12 @@ def compute_pairwise_distances(embeddings: torch.Tensor, squared: bool = True) -
 
 	if squared:
 		return res 
-	else:
-		return torch.sqrt(res)
 
+	# Avoid 0 gradients (found this pattern online):
 
+	zeros = res == 0
+	safe_zeros = torch.where(zeros, torch.ones_like(res), res)
+	return torch.where(zeros, torch.zeros_like(res), torch.sqrt(safe_zeros))
 
 def get_anchor_positive_and_negative_masks(
 	labels: torch.Tensor,
@@ -121,4 +123,43 @@ def mine_semi_hard_triplets(
 		  ``pos_mask`` and ``neg_mask`` are non-empty.
 		- Using loops here is acceptable.
 	"""
-	raise NotImplementedError
+	if margin <= 0:
+			raise ValueError
+	if embeddings.ndim != 2:
+		raise ValueError
+	if labels.ndim != 1:
+		raise ValueError
+	if embeddings.size(0) != labels.size(0):
+		raise ValueError
+
+	distances = compute_pairwise_distances(embeddings)
+	pos_mask, neg_mask = get_anchor_positive_and_negative_masks(labels)
+
+	# Produce tensors where (a,p,n) indexes a triplet and each is a condition
+
+	d_a_n = distances.unsqueeze(1) # D(a,1,n) 
+	d_a_p = distances.unsqueeze(2) # D(a,p,1)
+	mask_a_p = pos_mask.unsqueeze(2) # Same(a,p,1)
+	mask_a_n = neg_mask.unsqueeze(1) # Diff(a,1,n)
+	
+	cond_1 = d_a_n > d_a_p 
+	cond_2 = d_a_n < d_a_p + margin
+
+	res = cond_1 & cond_2 & mask_a_p & mask_a_n # (B,B,B)[a,p,n] tensor with true for every valid triplet
+	
+	distance_satisfying_cond = torch.where(res, d_a_n, float("inf"))
+	id_of_valid_dist = distance_satisfying_cond.argmin(dim=2)
+
+	found_any_triplet = res.any(dim=2)
+
+	if fallback == "none":
+		valid_pairs = found_any_triplet
+		chosen_id = id_of_valid_dist
+	else 
+		
+
+	
+
+
+
+	return (embeddings[anchor_idx], embeddings[pos_idx], embeddings[neg_idx])
