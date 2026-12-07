@@ -50,30 +50,31 @@ class FaceEmbeddingNet(nn.Module):
 		self.embedding_dim = embedding_dim
 		self.pretrained = pretrained
 		self.freeze_backbone = freeze_backbone
+		self.backbone_name = backbone
 
 		if backbone == "resnet18":
 			if pretrained:
 				weights = models.ResNet18_Weights.DEFAULT
-				self.backbone_model = models.resnet18(weights=weights)
+				self.backbone = models.resnet18(weights=weights)
 			else:
-				self.backbone_model = models.resnet18()
+				self.backbone = models.resnet18()
 
-			self.in_linear = self.backbone_model.fc.in_features
-			self.backbone_model.fc = nn.Identity()
+			in_linear = self.backbone.fc.in_features
+			self.backbone.fc = nn.Identity()
 		elif backbone == "mobilenet_v3_small":
 			if pretrained:
 				weights = models.MobileNet_V3_Small_Weights.DEFAULT
-				self.backbone_model = models.mobilenet_v3_small(weights=weights)
+				self.backbone = models.mobilenet_v3_small(weights=weights)
 			else:
-				self.backbone_model = models.mobilenet_v3_small()
+				self.backbone = models.mobilenet_v3_small()
 
-			self.in_linear = self.backbone_model.classifier[0].in_features
-			self.backbone_model.classifier = nn.Identity()
+			in_linear = self.backbone.classifier[0].in_features
+			self.backbone.classifier = nn.Identity()
 
-		if freeze_backbone == True:
-			self.backbone_model.require_grad(false)
+		if freeze_backbone:
+			self.backbone.requires_grad_(False)
 
-		self.linear_layer = nn.Linear(self.in_linear, embedding_dim)
+		self.projection_head = nn.Linear(in_linear, embedding_dim)
 
 
 	def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -85,5 +86,5 @@ class FaceEmbeddingNet(nn.Module):
 		Returns:
 			L2-normalized embeddings of shape (B, embedding_dim).
 		"""
-		return F.normalize(self.linear_layer(self.backbone_model(x))) 
+		return F.normalize(self.linear_layer(self.backbone(x)), dim=1) 
 
