@@ -57,7 +57,19 @@ def get_anchor_positive_and_negative_masks(
 		  diagonal ``(i == j)`` must be masked out of ``pos_mask``; otherwise every anchor
 		  would trivially pair with itself as an effortless positive.
 	"""
-	raise NotImplementedError
+	a = labels.unsqueeze(0) # gets us (1,B)
+	b = labels.unsqueeze(1) # gets us (B,1) 
+	id = torch.eye(len(labels))
+	
+	res_neg = a - b # We will take all that have non zero value as true 
+
+	neg_mask = res_neg != 0 
+
+	res_pos = res_neg + id # We will take all taht have zero as true
+
+	pos_mask = res_pos == 0
+
+	return (pos_mask, neg_mask)
 
 
 def mine_semi_hard_triplets(
