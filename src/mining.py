@@ -147,23 +147,25 @@ def mine_semi_hard_triplets(
 
 	res = cond_1 & cond_2 & mask_a_p & mask_a_n # (B,B,B)[a,p,n] tensor with true for every valid triplet
 	
-	distance_satisfying_cond = torch.where(res, d_a_n, float("inf"))
-	id_of_valid_dist = distance_satisfying_cond.argmin(dim=2)
+	distance_satisfying_cond = torch.where(res, d_a_n, float("inf")) # Replace bad distances with +inf 
+																	# (to sieve out the negative values)
+	id_of_valid_dist = distance_satisfying_cond.argmin(dim=2) # Take the smallest value
 
-	found_any_triplet = res.any(dim=2)
+	found_any_triplet = res.any(dim=2) # check if this smallest value makes sense (B,B), produces pairs that have a neg trip 
 
 	if fallback == "none":
-		valid_pairs = found_any_triplet
-		chosen_id = id_of_valid_dist
+		valid_pairs = found_any_triplet # Bool table of working pairs  
+		chosen_id = id_of_valid_dist # Prevously calculated valid index 
 	else:
-		neg_dists = torch.where(neg_mask, distances, float("inf"))
-		hardest_n = neg_dists.argmin(dim=1).unsqueeze(1) # Tensor of shape (B,1)
-		has_any_neg = neg_mask.any(dim=1).unsqueeze(1) # Again tensor of shape (B,1)
+		neg_dists = torch.where(neg_mask, distances, float("inf")) # make all distnaces between the same class infinite
+		hardest_n = neg_dists.argmin(dim=1).unsqueeze(1) # For every vector find the vector of different class furthest from it  
+		
+		valid_pairs = pos_mask # Every pos mask has some item, because there are no batches without negs
 
-		valid_pairs = pos_mask & has_any_neg
-		chosen_id = torch.where(found_any_triplet, id_of_valid_dist, hardest_n)
+		chosen_id = torch.where(found_any_triplet, id_of_valid_dist, hardest_n) # Choose id or hardest_id if none
 
 	anchor_idx, pos_idx = torch.where(valid_pairs) # Indexing the embedings using bool tables 
 	neg_idx = chosen_id[anchor_idx, pos_idx] 
 
 	return (embeddings[anchor_idx], embeddings[pos_idx], embeddings[neg_idx])
+
