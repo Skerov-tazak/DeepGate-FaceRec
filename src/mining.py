@@ -155,11 +155,15 @@ def mine_semi_hard_triplets(
 	if fallback == "none":
 		valid_pairs = found_any_triplet
 		chosen_id = id_of_valid_dist
-	else 
-		
+	else:
+		neg_dists = torch.where(neg_mask, distances, float("inf"))
+		hardest_n = neg_dists.argmin(dim=1).unsqueeze(1) # Tensor of shape (B,1)
+		has_any_neg = neg_mask.any(dim=1).unsqueeze(1) # Again tensor of shape (B,1)
 
-	
+		valid_pairs = pos_mask & has_any_neg
+		chosen_id = torch.where(found_any_triplet, id_of_valid_dist, hardest_n)
 
-
+	anchor_idx, pos_idx = torch.where(valid_pairs) # Indexing the embedings using bool tables 
+	neg_idx = chosen_id[anchor_idx, pos_idx] 
 
 	return (embeddings[anchor_idx], embeddings[pos_idx], embeddings[neg_idx])
