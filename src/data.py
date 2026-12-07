@@ -1,8 +1,8 @@
 """Dataset loaders, image transforms, and identity-aware PK batch sampling."""
 
 from collections.abc import Iterator, Sequence
-from typing import Protocol
 from random import Random
+from typing import Protocol
 
 import torchvision.transforms as transforms
 from torch.utils.data import Sampler
@@ -164,7 +164,7 @@ class PKBatchSampler(Sampler[list[int]]):
         """Yields batches of dataset indices of length ``P * K``."""
         # Choose the people:
 
-        for j in range(self.__len__()):
+        for _j in range(self.__len__()):
             result = []
 
             random_id_list = self.rng.sample(self.id_list, self.p)
@@ -175,7 +175,7 @@ class PKBatchSampler(Sampler[list[int]]):
                     duplicates = self.k // len(self.id_to_idx[id])
                     remainder = self.k % len(self.id_to_idx[id])
 
-                    for i in range(duplicates):
+                    for _i in range(duplicates):
                         result.extend(self.id_to_idx[id])
 
                     if remainder != 0:
