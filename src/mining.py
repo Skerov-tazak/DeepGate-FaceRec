@@ -32,7 +32,7 @@ def compute_pairwise_distances(embeddings: torch.Tensor, squared: bool = True) -
 	if squared:
 		return res 
 
-	# Avoid 0 gradients (found this pattern online):
+	# Avoid sqrt0 inf gradients (found this pattern online):
 
 	zeros = res == 0
 	safe_zeros = torch.where(zeros, torch.ones_like(res), res)
@@ -59,9 +59,12 @@ def get_anchor_positive_and_negative_masks(
 		  diagonal ``(i == j)`` must be masked out of ``pos_mask``; otherwise every anchor
 		  would trivially pair with itself as an effortless positive.
 	"""
+	if len(labels.shape) != 1:
+		raise ValueError
+
 	a = labels.unsqueeze(0) # gets us (1,B)
 	b = labels.unsqueeze(1) # gets us (B,1) 
-	id = torch.eye(len(labels))
+	id = torch.eye(len(labels), device=labels.device)
 	
 	res_neg = a - b # We will take all that have non zero value as true 
 
@@ -158,9 +161,10 @@ def mine_semi_hard_triplets(
 		chosen_id = id_of_valid_dist # Prevously calculated valid index 
 	else:
 		neg_dists = torch.where(neg_mask, distances, float("inf")) # make all distnaces between the same class infinite
-		hardest_n = neg_dists.argmin(dim=1).unsqueeze(1) # For every vector find the vector of different class furthest from it  
+		hardest_n = neg_dists.argmin(dim=1).unsqueeze(1) # For every vector find the vector of different class closest 
 		
-		valid_pairs = pos_mask # Every pos mask has some item, because there are no batches without negs
+		safeguard = neg_mask.any(dim=1) # But we make safeguard to work for any data ....
+		valid_pairs = pos_mask & safeguard # Every pos mask has some item, because there are no batches without negs
 
 		chosen_id = torch.where(found_any_triplet, id_of_valid_dist, hardest_n) # Choose id or hardest_id if none
 
