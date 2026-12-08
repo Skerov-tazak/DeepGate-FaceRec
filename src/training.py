@@ -6,7 +6,7 @@ import numpy as np
 import random
 from src import losses
 from src import mining
-from src.metrics import generate_evaluation_pairs
+from src.metrics import VerificationMetrics, evaluate_verification, generate_evaluation_pairs
 from src.models import FaceEmbeddingNet
 from src import data
 import torch
@@ -120,15 +120,21 @@ class MetricTrainer:
 
 	def fit(self,
 			epochs: int
-			):
+			) -> list[EpochStats]:
 		"""Function performing the training.
 		Arguments:
 			epochs: epoch count
 		Returns:
 			list[EpochStats] with info for each batch
 		"""
+		
+		epoch_stats: list[EpochStats] = []
+		best_accuracy = 0
 
 		for epoch in range(epochs):
+
+			stats: EpochStats = EpochStats()
+			stats.epoch = epoch
 
 			self.model.train()
 
@@ -149,11 +155,15 @@ class MetricTrainer:
 							labels, 
 							self.margin, 
 							self.fallback)
+					stats.active_triplets_ratio = 1.0
 				elif self.mining_function == "hard":
 					a, p, n = mining.mine_batch_hard_triplets(
 							embeddings,
 							labels)
+					# What percentage of vectors actually became anchors (had valid triplet)?
+					stats.active_triplets_ratio = float(a.shape[0]) / float(embeddings.shape[0]) 
 				elif self.mining_function == "random":
+					stats.active_triplets_ratio = 1.0
 					a, p, n = mining.mine_random_triplets(
 							embeddings, 
 							labels) 
@@ -163,6 +173,8 @@ class MetricTrainer:
 				
 				loss = self.loss(a, p, n)
 				
+				stats.train_loss = loss 
+
 				if self.reduction == "mean":
 					if loss.shape[0] == 0:
 						red_loss = torch.sum(loss, dim=0)  # fallback
@@ -176,30 +188,43 @@ class MetricTrainer:
 				red_loss.backward()
 				self.optimizer.step()
 
-		# eval phase
-		self.model.eval()
-		full_labels = []
-		full_embeddigns = []
-		
-		torch.no_grad()
-
-		for images, labels in self.val_dataloader:
-
-			images.to(self.device)
-			embeddings = self.model(images)
-
-			full_labels.append(labels)
-			full_embeddigns.append(embeddings)
+			# eval phase
+			self.model.eval()
+			full_labels = []
+			full_embeddigns = []
 			
-		tensor_embeddings = torch.cat(full_embeddigns)
-		tensor_labels = torch.cat(full_labels)
+			torch.no_grad()
 
-		generate_evaluation_pairs(
-				tensor_embeddings, 
-				tensor_labels,	
-				tensor_embeddings.shape[0], 
-				self.seed)
+			for images, labels in self.val_dataloader:
 
+				images.to(self.device)
+				embeddings = self.model(images)
 
-		pass
+				full_labels.append(labels)
+				full_embeddigns.append(embeddings)
+				
+			tensor_embeddings = torch.cat(full_embeddigns)
+			tensor_labels = torch.cat(full_labels)
+
+			distances, actual_matches = generate_evaluation_pairs(
+					tensor_embeddings, 
+					tensor_labels,	
+					tensor_embeddings.shape[0], 
+					self.seed)
+
+			metrics: VerificationMetrics = evaluate_verification(distances, actual_matches)
+
+			stats.val_auc = metrics.auc
+			stats.val_eer = metrics.eer
+			stats.val_accuracy = metrics.best_accuracy
+			stats.val_margin = metrics.mean_neg_dist - metrics.mean_pos_dist
+			
+
+			if best_accuracy < stats.val_accuracy:
+				stats.is_best = True 
+				best_accuracy = stats.val_accuracy
+			
+			epoch_stats.append(stats)
+
+		return epoch_stats
 
