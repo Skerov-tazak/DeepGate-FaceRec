@@ -6,6 +6,7 @@ import numpy as np
 import random
 from src import losses
 from src import mining
+from src.metrics import generate_evaluation_pairs
 from src.models import FaceEmbeddingNet
 from src import data
 import torch
@@ -80,10 +81,11 @@ class MetricTrainer:
 			images_per_class_k,
 			batches_per_epoch
 		))
-		self.val_dataloader = DataLoader(self.val_dataset)
+		self.val_dataloader = DataLoader(self.val_dataset, batch_size=128,shuffle=False)
 
 
 		# Seed all randomness
+
 		def seed_everything(seed: int = 42) -> None:
 			random.seed(seed)
 			np.random.seed(seed)
@@ -91,7 +93,12 @@ class MetricTrainer:
 			if torch.cuda.is_available():
 				torch.cuda.manual_seed_all(seed)
 
-		seed_everything(42)
+		if seed != None:
+			self.seed = seed
+			seed_everything(seed)
+		else:
+			self.seed = 42 
+			seed_everything()
 
 		# select device
 		self.device = torch.device(
@@ -125,20 +132,16 @@ class MetricTrainer:
 
 			self.model.train()
 
-			for batch in self.train_dataloader:
+			for images, labels in self.train_dataloader:
 
-				batch = batch.to(self.device)
-				
+				images.to(self.device)
 				self.optimizer.zero_grad(set_to_none=True) # Reset gradients
 				
 				# The embeddings are the same order as batch - (B, 128)
 				# Because batch is P * K, then every K embeddings the class changes
 				# So lalels is [0...0, 1...1, 2...2, ... P...P] within each K times.
 
-				embeddings = self.model(batch)
-				labels = torch.arange(1, 
-						  self.classes_per_batch_p).repeat_interleave(
-								  self.images_per_class_k)
+				embeddings = self.model(images)
 
 				if self.mining_function == "semi-hard":
 					a, p, n = mining.mine_semi_hard_triplets(
@@ -175,13 +178,28 @@ class MetricTrainer:
 
 		# eval phase
 		self.model.eval()
+		full_labels = []
+		full_embeddigns = []
+		
+		torch.no_grad()
 
-		with torch.inference_mode():
-			for batch in self.val_dataloader:
+		for images, labels in self.val_dataloader:
 
-				# No idea what the val loader will return - what is its sampler?
-				
-				pass
+			images.to(self.device)
+			embeddings = self.model(images)
+
+			full_labels.append(labels)
+			full_embeddigns.append(embeddings)
+			
+		tensor_embeddings = torch.cat(full_embeddigns)
+		tensor_labels = torch.cat(full_labels)
+
+		generate_evaluation_pairs(
+				tensor_embeddings, 
+				tensor_labels,	
+				tensor_embeddings.shape[0], 
+				self.seed)
+
 
 		pass
 
