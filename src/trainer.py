@@ -18,15 +18,15 @@ class EpochStats:
     """Container for per-epoch training and validation metrics.
 
     Attributes:
-            train_loss: Average triplet margin loss across processed training batches.
-            active_triplets_ratio: Fraction in ``[0.0, 1.0]`` of mined triplets that violated
-                    the margin (``d(a, p) - d(a, n) + margin > 0``).
-            val_accuracy: Best 1:1 verification accuracy on validation pairs.
-            val_auc: ROC Area Under the Curve on validation pairs.
-            val_eer: Equal Error Rate on validation pairs (lower is better).
-            val_margin: Separation gap ``mean_neg_dist - mean_pos_dist`` on validation pairs.
-            epoch: 1-based epoch index.
-            is_best: ``True`` if this epoch achieved the best monitored validation score so far.
+                    train_loss: Average triplet margin loss across processed training batches.
+                    active_triplets_ratio: Fraction in ``[0.0, 1.0]`` of mined triplets that violated
+                                    the margin (``d(a, p) - d(a, n) + margin > 0``).
+                    val_accuracy: Best 1:1 verification accuracy on validation pairs.
+                    val_auc: ROC Area Under the Curve on validation pairs.
+                    val_eer: Equal Error Rate on validation pairs (lower is better).
+                    val_margin: Separation gap ``mean_neg_dist - mean_pos_dist`` on validation pairs.
+                    epoch: 1-based epoch index.
+                    is_best: ``True`` if this epoch achieved the best monitored validation score so far.
     """
 
     train_loss: float
@@ -64,6 +64,14 @@ class MetricTrainer:
         freeze_backbone: bool = False,
     ):
         """Initialises the trainer."""
+        # Seed all randomness
+
+        def seed_everything(seed: int = 42) -> None:
+            random.seed(seed)
+            np.random.seed(seed)
+            torch.manual_seed(seed)
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(seed)
 
         self.path = path
         self.mining_function = mining_function
@@ -82,22 +90,14 @@ class MetricTrainer:
         self.train_dataloader = DataLoader(
             self.train_dataset,
             batch_sampler=data.PKBatchSampler(
-                data.build_identity_index_map(self.train_dataset),
+                data.build_identity_index_map(self.train_dataset),  # type: ignore[no-untyped-call]
                 classes_per_batch_p,
                 images_per_class_k,
                 batches_per_epoch,
+                seed=seed,
             ),
         )
         self.val_dataloader = DataLoader(self.val_dataset, batch_size=128, shuffle=False)
-
-        # Seed all randomness
-
-        def seed_everything(seed: int = 42) -> None:
-            random.seed(seed)
-            np.random.seed(seed)
-            torch.manual_seed(seed)
-            if torch.cuda.is_available():
-                torch.cuda.manual_seed_all(seed)
 
         if seed is not None:
             self.seed = seed
@@ -132,9 +132,9 @@ class MetricTrainer:
     def fit(self, epochs: int) -> list[EpochStats]:
         """Function performing the training.
         Arguments:
-                epochs: epoch count
+                        epochs: epoch count
         Returns:
-                list[EpochStats] with info for each batch
+                        list[EpochStats] with info for each batch
         """
 
         epoch_stats: list[EpochStats] = []
