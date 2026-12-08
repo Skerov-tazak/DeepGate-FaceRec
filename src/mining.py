@@ -193,12 +193,8 @@ def mine_semi_hard_triplets(
 def mine_random_triplets(
 	embeddings: torch.Tensor,
 	labels: torch.Tensor,
-	margin: float = 0.2,
-	fallback: Literal["hardest", "none"] = "hardest",
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
 	"""Mines random triplets, same interface as all miners, see mine_semi_hard_triplets"""
-	if margin <= 0:
-		raise ValueError
 	if embeddings.ndim != 2:
 		raise ValueError
 	if labels.ndim != 1:
@@ -225,15 +221,11 @@ def mine_random_triplets(
 	return (embeddings[anchor_idx], embeddings[pos_idx], embeddings[neg_idx])
 
 
-def mine_hard_triplets(
+def mine_batch_hard_triplets(
 	embeddings: torch.Tensor,
 	labels: torch.Tensor,
-	margin: float = 0.2,
-	fallback: Literal["hardest", "none"] = "hardest",
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
 	"""Mines hard triplets, same interface as all miners, see mine_semi_hard_triplets"""
-	if margin <= 0:
-		raise ValueError
 	if embeddings.ndim != 2:
 		raise ValueError
 	if labels.ndim != 1:
@@ -243,24 +235,18 @@ def mine_hard_triplets(
 
 	distances = compute_pairwise_distances(embeddings)
 	pos_mask, neg_mask = get_anchor_positive_and_negative_masks(labels)
-	mask_a_p = pos_mask.unsqueeze(2)  # Same(a,p,1)
-	mask_a_n = neg_mask.unsqueeze(1)  # Diff(a,1,n)
 
-	res = (mask_a_p & mask_a_n) # (B,B,B) bool table. If all three entries are true then its a valid triplet
-
-	valid_pairs = res.any(
-		dim=2
-	)  # choose all valid pairs
+	pos_dist = torch.where(
+		pos_mask, distances, -float("inf")
+	)
 
 	neg_dists = torch.where(
 		neg_mask, distances, float("inf")
 	)  # make all distnaces between the same class infinite
 
-	chosen_id = neg_dists.argmin(dim=1).unsqueeze(
-		1
-	)  # For every vector find the vector of different class closest
+	pos_idx = pos_dist.argmax(dim=1) # (B,), every item contains the index of furthest from it same class
+	neg_idx = neg_dists.argmin(dim=1) # For every vector find the vector of different class closest (B,)
+	anchor_idx = torch.arange(0,len(embeddings)) # Now, pos_idx[i], neg_idx[i] give us the furthest pos and closest neg to i as anchor
 	
-	anchor_idx, pos_idx = torch.where(valid_pairs)	# Indexing the embedings using bool tables
-	neg_idx = chosen_id[anchor_idx, pos_idx]
 
 	return (embeddings[anchor_idx], embeddings[pos_idx], embeddings[neg_idx])
