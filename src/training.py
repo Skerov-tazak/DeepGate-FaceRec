@@ -3,6 +3,8 @@ from typing import Literal
 from torch.utils.data import DataLoader
 import numpy as np 
 import random
+
+from torchvision.ops.boxes import torchvision
 from src import losses
 from src import mining
 from src.metrics import VerificationMetrics, evaluate_verification, generate_evaluation_pairs
@@ -40,10 +42,11 @@ class MetricTrainer:
 	
 
 	def __init__(self, 
-		train_dataset,
-		val_dataset,
-		embedding_lr = 1e-3,
-		backbone_lr = 1e-4,
+		train_dataset: torchvision.datasets.ImageFolder,
+		val_dataset: torch.utils.data.Dataset[tuple[torch.Tensor, int]],
+		num_val_pairs: int = 10000,
+		embedding_lr: float = 1e-3,
+		backbone_lr: float = 1e-4,
 		path: str | None = None,
 		reduction: Literal["mean", "sum"] = "mean", 
 		classes_per_batch_p: int = 20,
@@ -68,10 +71,9 @@ class MetricTrainer:
 		self.reduction = reduction
 		self.classes_per_batch_p = classes_per_batch_p
 		self.images_per_class_k = images_per_class_k
-
-		# Transform the datasets
-		self.train_dataset = (train_dataset)
-		self.val_dataset = (val_dataset)
+		self.train_dataset = train_dataset
+		self.val_dataset = val_dataset
+		self.num_val_pairs = num_val_pairs
 
 		# Register the model and the dataloader
 		self.model = FaceEmbeddingNet(backbone, embedding_dim, pretrained, freeze_backbone) 
@@ -132,7 +134,7 @@ class MetricTrainer:
 		"""
 		
 		epoch_stats: list[EpochStats] = []
-		best_accuracy = 0
+		best_accuracy: float = 0.0
 
 		for epoch in range(1, epochs + 1):
 
@@ -187,35 +189,11 @@ class MetricTrainer:
 				total_active_triples += (loss > 0).sum().item()
 				total_triples += torch.numel(loss)
 
-				red_loss.backward()
+				red_loss.backward() # type: ignore[no-untyped-call]
 				self.optimizer.step()
 
 			# eval phase
-			self.model.eval()
-			full_labels = []
-			full_embeddigns = []
-			
-			with torch.no_grad():
-
-				for images, labels in self.val_dataloader:
-
-					images = images.to(self.device)
-					labels = labels.to(self.device)
-					embeddings = self.model(images)
-
-					full_labels.append(labels)
-					full_embeddigns.append(embeddings)
-					
-				tensor_embeddings = torch.cat(full_embeddigns)
-				tensor_labels = torch.cat(full_labels)
-
-				distances, actual_matches = generate_evaluation_pairs(
-						tensor_embeddings, 
-						tensor_labels,	 
-						seed = self.seed)
-
-				metrics: VerificationMetrics = evaluate_verification(distances, actual_matches)
-
+			metrics: VerificationMetrics = self.validate()
 
 			if best_accuracy < metrics.best_accuracy:
 				is_best = True 
@@ -244,4 +222,33 @@ class MetricTrainer:
 			epoch_stats.append(stats)
 
 		return epoch_stats
+
+	def validate(self) -> VerificationMetrics:
+		self.model.eval()
+		full_labels = []
+		full_embeddigns = []
+		
+		with torch.no_grad():
+
+			for images, labels in self.val_dataloader:
+
+				images = images.to(self.device)
+				labels = labels.to(self.device)
+				embeddings = self.model(images)
+
+				full_labels.append(labels)
+				full_embeddigns.append(embeddings)
+				
+			tensor_embeddings = torch.cat(full_embeddigns)
+			tensor_labels = torch.cat(full_labels)
+
+			distances, actual_matches = generate_evaluation_pairs(
+					tensor_embeddings, 
+					tensor_labels,	 
+					self.num_val_pairs,
+					seed = self.seed)
+
+			metrics: VerificationMetrics = evaluate_verification(distances, actual_matches)
+			
+			return metrics
 
