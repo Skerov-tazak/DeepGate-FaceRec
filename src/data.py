@@ -41,7 +41,7 @@ def get_train_transforms(
 	"""
 	flipper = transforms.RandomHorizontalFlip(0.5)
 	jitterer = transforms.ColorJitter(0.1, 0.1)
-	croper = transforms.CenterCrop(())
+	croper = transforms.CenterCrop(250)
 	resizer = transforms.Resize(image_size)
 	tensorer = transforms.ToTensor()
 	normalizer = transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)
@@ -65,7 +65,7 @@ def get_eval_transforms(
 					  queries map to reproducible points on the embedding hypersphere.
 	"""
 
-	croper = transforms.CenterCrop(())
+	croper = transforms.CenterCrop(250)
 	resizer = transforms.Resize(image_size)
 	tensorer = transforms.ToTensor()
 	normalizer = transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD)

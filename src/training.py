@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from typing import Literal
 from torch.utils.data import DataLoader
 import numpy as np 
@@ -9,7 +10,7 @@ from src.models import FaceEmbeddingNet
 from src import data
 import torch
 
-
+@dataclass
 class EpochStats:
 	"""Container for per-epoch training and validation metrics.
 
@@ -41,12 +42,12 @@ class MetricTrainer:
 	def __init__(self, 
 		train_dataset,
 		val_dataset,
-		lr = 1e-3,
+		embedding_lr = 1e-3,
+		backbone_lr = 1e-4,
 		path: str | None = None,
 		reduction: Literal["mean", "sum"] = "mean", 
 		classes_per_batch_p: int = 20,
 		images_per_class_k: int = 4,
-		image_size: tuple[int, int] = (128, 128),
 		margin: float = 0.2,
 		fallback: Literal["hardest", "none"] = "hardest",
 		mining_function: Literal["hard", "semi-hard", "random"] = "semi-hard",
@@ -111,7 +112,10 @@ class MetricTrainer:
 		print(f"Using device: {self.device}")
 
 		self.model.to(self.device)
-		self.optimizer = torch.optim.AdamW(self.model.parameters(), lr=lr)
+		self.optimizer = torch.optim.AdamW(
+				[{"params": self.model.backbone.parameters(), "lr": backbone_lr}, 
+				{"params": self.model.projection_head.parameters(), "lr": embedding_lr}])
+		
 		self.loss = losses.TripletMarginLoss(margin, 'none')
 
 
@@ -132,21 +136,19 @@ class MetricTrainer:
 
 		for epoch in range(1, epochs + 1):
 
-			stats: EpochStats = EpochStats()
-			stats.epoch = epoch
-
 			self.model.train()
+			total_loss: float = 0
+			total_active_triples: int = 0
+			total_triples: int = 0
+			batches: int = 0
 
 			for images, labels in self.train_dataloader:
 
+				batches += 1
 				images = images.to(self.device)
 				labels = labels.to(self.device)
 
 				self.optimizer.zero_grad(set_to_none=True) # Reset gradients
-				
-				# The embeddings are the same order as batch - (B, 128)
-				# Because batch is P * K, then every K embeddings the class changes
-				# So lalels is [0...0, 1...1, 2...2, ... P...P] within each K times.
 
 				embeddings = self.model(images)
 
@@ -171,8 +173,6 @@ class MetricTrainer:
 				
 				loss = self.loss(a, p, n)
 
-				stats.active_triplets_ratio = (loss > 0).sum() / loss.numel()
-
 				if self.reduction == "mean":
 					if loss.shape[0] == 0:
 						red_loss = torch.sum(loss, dim=0)  # fallback
@@ -183,7 +183,9 @@ class MetricTrainer:
 				else:
 					raise ValueError
 
-				stats.train_loss = red_loss.item()
+				total_loss += red_loss.item()
+				total_active_triples += (loss > 0).sum().item()
+				total_triples += torch.numel(loss)
 
 				red_loss.backward()
 				self.optimizer.step()
@@ -197,7 +199,8 @@ class MetricTrainer:
 
 				for images, labels in self.val_dataloader:
 
-					images.to(self.device)
+					images = images.to(self.device)
+					labels = labels.to(self.device)
 					embeddings = self.model(images)
 
 					full_labels.append(labels)
@@ -209,24 +212,35 @@ class MetricTrainer:
 				distances, actual_matches = generate_evaluation_pairs(
 						tensor_embeddings, 
 						tensor_labels,	 
-						self.seed)
+						seed = self.seed)
 
 				metrics: VerificationMetrics = evaluate_verification(distances, actual_matches)
 
-			stats.val_auc = metrics.auc
-			stats.val_eer = metrics.eer
-			stats.val_accuracy = metrics.best_accuracy
-			stats.val_margin = metrics.mean_neg_dist - metrics.mean_pos_dist
-			
 
-			if best_accuracy < stats.val_accuracy:
-				stats.is_best = True 
-				best_accuracy = stats.val_accuracy
+			if best_accuracy < metrics.best_accuracy:
+				is_best = True 
+				best_accuracy = metrics.best_accuracy
 				if self.path is not None:
 					torch.save(self.model.state_dict(), self.path)
 			else:
-				stats.is_best = False
+				is_best = False
 			
+			if total_triples != 0:
+				atr = float(total_active_triples) / float(total_triples)
+			else:
+				atr = 0
+
+			stats: EpochStats = EpochStats(
+				val_auc=metrics.auc,
+				val_eer=metrics.eer,
+				val_accuracy = metrics.best_accuracy,
+				val_margin = metrics.mean_neg_dist - metrics.mean_pos_dist,
+				epoch = epoch,
+				train_loss= total_loss / batches,
+				active_triplets_ratio=atr,
+				is_best = is_best
+			)
+
 			epoch_stats.append(stats)
 
 		return epoch_stats
