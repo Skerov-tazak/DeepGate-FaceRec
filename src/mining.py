@@ -166,7 +166,7 @@ def mine_semi_hard_triplets(
 	if fallback == "none":
 		valid_pairs = found_any_triplet  # Bool table of working pairs
 		chosen_id = id_of_valid_dist  # Prevously calculated valid index
-	else:
+	elif fallback == 'hardest':
 		neg_dists = torch.where(
 			neg_mask, distances, float("inf")
 		)  # make all distnaces between the same class infinite
@@ -184,6 +184,8 @@ def mine_semi_hard_triplets(
 		chosen_id = torch.where(
 			found_any_triplet, id_of_valid_dist, hardest_n
 		)  # Choose id or hardest_id if none
+	else:
+		raise ValueError
 
 	anchor_idx, pos_idx = torch.where(valid_pairs)	# Indexing the embedings using bool tables
 	neg_idx = chosen_id[anchor_idx, pos_idx]
@@ -246,7 +248,10 @@ def mine_batch_hard_triplets(
 
 	pos_idx = pos_dist.argmax(dim=1) # (B,), every item contains the index of furthest from it same class
 	neg_idx = neg_dists.argmin(dim=1) # For every vector find the vector of different class closest (B,)
-	anchor_idx = torch.arange(0,len(embeddings)) # Now, pos_idx[i], neg_idx[i] give us the furthest pos and closest neg to i as anchor
-	
+	anchor_idx = torch.where(pos_mask.any(1) & neg_mask.any(1)) # Only take valid anchors
 
+	pos_idx = pos_idx[anchor_idx]
+	neg_idx = neg_idx[anchor_idx]
+
+	
 	return (embeddings[anchor_idx], embeddings[pos_idx], embeddings[neg_idx])
