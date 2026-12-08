@@ -155,20 +155,19 @@ class MetricTrainer:
 							labels, 
 							self.margin, 
 							self.fallback)
-					stats.active_triplets_ratio = 1.0
 				elif self.mining_function == "hard":
 					a, p, n = mining.mine_batch_hard_triplets(
 							embeddings,
 							labels)
 					# What percentage of vectors actually became anchors (had valid triplet)?
-					stats.active_triplets_ratio = float(a.shape[0]) / float(embeddings.shape[0]) 
 				elif self.mining_function == "random":
-					stats.active_triplets_ratio = 1.0
 					a, p, n = mining.mine_random_triplets(
 							embeddings, 
 							labels) 
 				else:
 					raise ValueError
+
+				stats.active_triplets_ratio = float(a.shape[0]) / float(embeddings.shape[0]) 
 
 				
 				loss = self.loss(a, p, n)
