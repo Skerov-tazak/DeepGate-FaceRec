@@ -244,5 +244,9 @@ class MetricTrainer:
 			return metrics
 	
 	def predict(self, x: torch.Tensor):
-		return self.model(x)
+		self.model.eval()
+		with torch.no_grad():
+
+			x = x.to(self.device)
+			return self.model(x)
 
