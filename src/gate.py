@@ -28,8 +28,6 @@ class SmartGate:
 		
 		images: list[torch.Tensor] = []
 		path = pathlib.Path(path)
-		file_count = len(list(path.iterdir()))
-		current = 0
 		for file in path.iterdir():
 			if file.is_file():
 				raw_image = Image.open(file).convert("RGB")
@@ -90,7 +88,7 @@ class SmartGate:
 	def check_access(self, image_path: pathlib.Path | str, tau: float) -> tuple[bool, str]:
 		match = self.get_closest_match(image_path)
 
-		if match[0] < tau:
+		if match[0] <= tau:
 			return (True, match[1])
 		else:
 			return (False, "Unauthorised")
@@ -104,11 +102,10 @@ class SmartGate:
 
 		for tau in taus:
 
-			total_images = len(impostor_dmin) + len(authorised_dmin)
-			total_authorised_accepted = len([x < tau for x in authorised_dmin])
-			total_impostors_accepted = len([x < tau for x in impostor_dmin])
-			tar = float(total_authorised_accepted) / float(total_images)
-			far = float(total_impostors_accepted) / float(total_images)
+			total_authorised_accepted = sum([x <= tau for x in authorised_dmin])
+			total_impostors_accepted = sum([x <= tau for x in impostor_dmin])
+			tar = float(total_authorised_accepted) / float(len(authorised_dmin))
+			far = float(total_impostors_accepted) / float(len(impostor_dmin))
 			frr = float(1 - tar)
 			balanced_accuracy = float(tar + 1 - far) / 2
 
