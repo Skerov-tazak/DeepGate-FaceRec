@@ -1,8 +1,18 @@
+from dataclasses import dataclass
 from PIL import Image
 from src.trainer import MetricTrainer
 from src.data import get_eval_transforms
 import pathlib
 import torch
+
+@dataclass
+class SuccessMetrics:
+	
+	tau: float
+	tar: float
+	far: float 
+	frr: float 
+	balanced_accuracy: float 
 
 class SmartGate:
 	def __init__(
@@ -69,14 +79,52 @@ class SmartGate:
 
 		return smallest
 
-	def get_closest_match(self, image_path: pathlib.Path | str) -> tuple[bool, str]:
+	def get_closest_match(self, image_path: pathlib.Path | str) -> tuple[float, str]:
 		image_tensor = self.image_path_to_tensor(image_path)
 		embedding = self.trainer.predict(image_tensor)
 		smallest_dist = self.calcuate_smallest_distance(embedding)
 
-		return (True, self.names[smallest_dist.indices])
+		return (smallest_dist.values.item(), self.names[smallest_dist.indices])
 
 	
+	def check_access(self, image_path: pathlib.Path | str, tau: float) -> tuple[bool, str]:
+		match = self.get_closest_match(image_path)
+
+		if match[0] < tau:
+			return (True, match[1])
+		else:
+			return (False, "Unauthorised")
+	
+	def perform_sweep(self, 
+				   impostor_dmin: list[float], 
+				   authorised_dmin: list[float], 
+				   taus: list[float]) -> list[SuccessMetrics]:
+		
+		result: list[SuccessMetrics] = []
+
+		for tau in taus:
+
+			total_images = len(impostor_dmin) + len(authorised_dmin)
+			total_authorised_accepted = len([x < tau for x in authorised_dmin])
+			total_impostors_accepted = len([x < tau for x in impostor_dmin])
+			tar = float(total_authorised_accepted) / float(total_images)
+			far = float(total_impostors_accepted) / float(total_images)
+			frr = float(1 - tar)
+			balanced_accuracy = float(tar + 1 - far) / 2
+
+			metrics = SuccessMetrics(
+				tau=tau,
+				tar=tar,
+				far=far,
+				frr=frr,
+				balanced_accuracy=balanced_accuracy
+				)
+
+			result.append(metrics)
+
+		return result
+
+
 
 
 
