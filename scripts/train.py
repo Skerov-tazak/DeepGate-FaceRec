@@ -42,9 +42,8 @@ VAL_DIR = DATA_ROOT / "val"
 CLEAN_TRAIN_DIR = DATA_ROOT / "clean_train"
 CLEAN_VAL_DIR = DATA_ROOT / "clean_val"
 CHECKPOINT_DIR = Path("../checkpoints")# Fill me please
-RESULT_DST = DATA_ROOT / "results"
+RESULT_DST = Path("../results")
 K = 5
-
 CHECKPOINT_DIR.mkdir(exist_ok=True)
 CLEAN_VAL_DIR.mkdir(exist_ok=True)
 CLEAN_TRAIN_DIR.mkdir(exist_ok=True)

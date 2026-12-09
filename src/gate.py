@@ -25,6 +25,8 @@ class SmartGate:
 		self.transform = get_eval_transforms((128,128))
 
 	def register_directory(self, batch_size, path: pathlib.Path | str):
+		"""Registers all images from the directory into authorised_tensor and 
+		names. """
 		
 		images: list[torch.Tensor] = []
 		path = pathlib.Path(path)
