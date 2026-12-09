@@ -218,12 +218,13 @@ class MetricTrainer:
 
 		return epoch_stats
 
-	def validate(self) -> VerificationMetrics:
-		self.model.eval()
-		full_labels = []
-		full_embeddigns = []
+	def embed(self) -> tuple[list[torch.Tensor], list[torch.Tensor]]:
 
+		self.model.eval()
 		with torch.no_grad():
+			full_labels = []
+			full_embeddigns = []
+
 			for images, labels in self.val_dataloader:
 				images = images.to(self.device)
 				labels = labels.to(self.device)
@@ -232,6 +233,14 @@ class MetricTrainer:
 				full_labels.append(labels)
 				full_embeddigns.append(embeddings)
 
+
+			return (full_labels, full_embeddigns)
+
+	def validate(self) -> VerificationMetrics:
+		self.model.eval()
+		with torch.no_grad():
+
+			full_labels, full_embeddigns = self.embed()
 			tensor_embeddings = torch.cat(full_embeddigns)
 			tensor_labels = torch.cat(full_labels)
 
