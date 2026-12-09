@@ -1,9 +1,9 @@
 \documentclass{article}
 
 % Options:
-%   [final]         - Non-anonymous submission showing student names
-%   [nonanonymous]  - Explicitly non-anonymous
-%   (default)       - Anonymous (useful if doing blind peer-grading)
+%	[final]			- Non-anonymous submission showing student names
+%	[nonanonymous]	- Explicitly non-anonymous
+%	(default)		- Anonymous (useful if doing blind peer-grading)
 \usepackage[final]{deepgate_report}
 
 \usepackage[utf8]{inputenc}
@@ -44,7 +44,7 @@ Traditional softmax classification heads are constrained to closed-set problem f
 \label{sec:intro}
 Biometric face verification operates as an open-set task: at inference time, query faces often belong to subjects unseen during training. Consequently, the network must not learn class-conditional probabilities $P(y|\mathbf{x})$, but rather an embedding mapping $f_\theta: \mathcal{X} \to \mathbb{R}^d$ such that semantic identity distance corresponds directly to geometric distance:
 \begin{equation}
-    \mathcal{D}(f_\theta(\mathbf{x}_i), f_\theta(\mathbf{x}_j)) < \tau \iff \text{identity}(\mathbf{x}_i) = \text{identity}(\mathbf{x}_j).
+	\mathcal{D}(f_\theta(\mathbf{x}_i), f_\theta(\mathbf{x}_j)) < \tau \iff \text{identity}(\mathbf{x}_i) = \text{identity}(\mathbf{x}_j).
 \end{equation}
 
 In this assignment, we design, train, and test this pipeline from scratch using PyTorch and evaluate its deployment in a simulated access gate scenario.
@@ -55,7 +55,7 @@ In this assignment, we design, train, and test this pipeline from scratch using 
 \subsection{Embedding Architecture}
 We adopt a lightweight pretrained backbone (e.g., ResNet-18) and replace the final classification layer with a linear projection layer mapping to embedding dimension $d=128$. Embeddings are constrained to a unit hypersphere via $L_2$ normalization:
 \begin{equation}
-    \mathbf{z} = \frac{f_\theta(\mathbf{x})}{\|f_\theta(\mathbf{x})\|_2 + \epsilon}.
+	\mathbf{z} = \frac{f_\theta(\mathbf{x})}{\|f_\theta(\mathbf{x})\|_2 + \epsilon}.
 \end{equation}
 
 \subsection{Identity-Aware Batch Sampling ($P \times K$ Sampler)}
@@ -64,19 +64,19 @@ Standard uniform batch sampling yields batches where most negative pairs are tri
 \subsection{Triplet Margin Loss}
 Given an anchor $\mathbf{z}_a$, positive $\mathbf{z}_p$, and negative $\mathbf{z}_n$, the margin loss is formulated as:
 \begin{equation}
-    \mathcal{L}(a, p, n) = \max\left(0, \|\mathbf{z}_a - \mathbf{z}_p\|_2^2 - \|\mathbf{z}_a - \mathbf{z}_n\|_2^2 + \alpha\right),
+	\mathcal{L}(a, p, n) = \max\left(0, \|\mathbf{z}_a - \mathbf{z}_p\|_2^2 - \|\mathbf{z}_a - \mathbf{z}_n\|_2^2 + \alpha\right),
 \end{equation}
 where $\alpha > 0$ defines the enforced separation margin.
 
 \subsection{Online Triplet Mining}
 Within each $P \times K$ batch, we construct the pairwise squared Euclidean distance matrix $\mathbf{D} \in \mathbb{R}^{B \times B}$. We implement and compare:
 \begin{enumerate}
-    \item \textbf{Random Triplet Mining}: Uniformly sampling valid $(a, p, n)$ combinations.
-    \item \textbf{Batch-Semi-Hard Mining}: Negatives satisfying $\|\mathbf{z}_a - \mathbf{z}_p\|_2^2 < \|\mathbf{z}_a - \mathbf{z}_n\|_2^2 < \|\mathbf{z}_a - \mathbf{z}_p\|_2^2 + \alpha$.
-    \item \textbf{Batch-Hard Mining}: The hardest valid positive and negative per anchor:
-    \begin{equation}
-        p^* = \arg\max_{p \in \mathcal{P}_a} \mathcal{D}(\mathbf{z}_a, \mathbf{z}_p), \quad n^* = \arg\min_{n \in \mathcal{N}_a} \mathcal{D}(\mathbf{z}_a, \mathbf{z}_n).
-    \end{equation}
+	\item \textbf{Random Triplet Mining}: Uniformly sampling valid $(a, p, n)$ combinations.
+	\item \textbf{Batch-Semi-Hard Mining}: Negatives satisfying $\|\mathbf{z}_a - \mathbf{z}_p\|_2^2 < \|\mathbf{z}_a - \mathbf{z}_n\|_2^2 < \|\mathbf{z}_a - \mathbf{z}_p\|_2^2 + \alpha$.
+	\item \textbf{Batch-Hard Mining}: The hardest valid positive and negative per anchor:
+	\begin{equation}
+		p^* = \arg\max_{p \in \mathcal{P}_a} \mathcal{D}(\mathbf{z}_a, \mathbf{z}_p), \quad n^* = \arg\min_{n \in \mathcal{N}_a} \mathcal{D}(\mathbf{z}_a, \mathbf{z}_n).
+	\end{equation}
 \end{enumerate}
 
 \section{Experimental Results}
@@ -90,14 +90,14 @@ We evaluate open-set pair verification on held-out test identities. Table~\ref{t
   \label{tab:verification_metrics}
   \centering
   \begin{tabular}{lcccc}
-    \toprule
-    Mining Strategy & AUC (\%) & EER (\%) & TAR @ FAR=$10^{-2}$ & TAR @ FAR=$10^{-3}$ \\
-    \midrule
-    Untrained Backbone & 64.2 & 38.1 & 0.28 & 0.12 \\
-    Random Triplet     & 86.4 & 14.8 & 0.76 & 0.54 \\
-    Semi-Hard Mining   & 93.1 & 7.9  & 0.89 & 0.78 \\
-    Batch-Hard Mining  & \textbf{95.7} & \textbf{5.2}  & \textbf{0.94} & \textbf{0.86} \\
-    \bottomrule
+	\toprule
+	  Mining Strategy & AUC (\%) & EER (\%) & ACCURACY (\%) & MARGIN & EPOCH \\
+	\midrule
+	  Untrained Backbone & 76.9 & 30.2 & 70.1 & 0.22 & 0 \\
+	  Random Triplet	 & 0.00 & 0.00 & 0.00 & 0.00 & 0 \\
+	  Semi-Hard Mining	 & 93.1 & 7.9  & 87.6 & 1.00 & 10 \\
+	  Batch-Hard Mining  & \textbf{84.0} & \textbf{24.1}  & \textbf{76.1} & \textbf{0.003} & \textbf{20} \\
+	\bottomrule
   \end{tabular}
 \end{table}
 
