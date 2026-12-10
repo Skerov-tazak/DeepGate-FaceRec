@@ -1,16 +1,15 @@
+import random
 from dataclasses import dataclass
 from typing import Literal
-from torch.utils.data import DataLoader
-import numpy as np
-import random
 
+import numpy as np
+import torch
+from torch.utils.data import DataLoader
 from torchvision.ops.boxes import torchvision
-from src import losses
-from src import mining
+
+from src import data, losses, mining
 from src.metrics import VerificationMetrics, evaluate_verification, generate_evaluation_pairs
 from src.models import FaceEmbeddingNet
-from src import data
-import torch
 
 
 @dataclass
@@ -18,15 +17,15 @@ class EpochStats:
 	"""Container for per-epoch training and validation metrics.
 
 	Attributes:
-									train_loss: Average triplet margin loss across processed training batches.
-									active_triplets_ratio: Fraction in ``[0.0, 1.0]`` of mined triplets that violated
-																	the margin (``d(a, p) - d(a, n) + margin > 0``).
-									val_accuracy: Best 1:1 verification accuracy on validation pairs.
-									val_auc: ROC Area Under the Curve on validation pairs.
-									val_eer: Equal Error Rate on validation pairs (lower is better).
-									val_margin: Separation gap ``mean_neg_dist - mean_pos_dist`` on validation pairs.
-									epoch: 1-based epoch index.
-									is_best: ``True`` if this epoch achieved the best monitored validation score so far.
+																	train_loss: Average triplet margin loss across processed training batches.
+																	active_triplets_ratio: Fraction in ``[0.0, 1.0]`` of mined triplets that violated
+																																	the margin (``d(a, p) - d(a, n) + margin > 0``).
+																	val_accuracy: Best 1:1 verification accuracy on validation pairs.
+																	val_auc: ROC Area Under the Curve on validation pairs.
+																	val_eer: Equal Error Rate on validation pairs (lower is better).
+																	val_margin: Separation gap ``mean_neg_dist - mean_pos_dist`` on validation pairs.
+																	epoch: 1-based epoch index.
+																	is_best: ``True`` if this epoch achieved the best monitored validation score so far.
 	"""
 
 	train_loss: float
@@ -131,10 +130,11 @@ class MetricTrainer:
 
 	def fit(self, epochs: int) -> list[EpochStats]:
 		"""Function performing the training.
+
 		Arguments:
-										epochs: epoch count
+																		epochs: epoch count
 		Returns:
-										list[EpochStats] with info for each batch
+																		list[EpochStats] with info for each batch
 		"""
 
 		epoch_stats: list[EpochStats] = []
@@ -218,7 +218,8 @@ class MetricTrainer:
 
 		return epoch_stats
 
-	def embed(self) -> tuple[list[torch.Tensor], list[torch.Tensor]]:
+	def embed(self) -> tuple[torch.Tensor, torch.Tensor]:
+		"""Returns validation set labels and embeddings"""
 
 		self.model.eval()
 		with torch.no_grad():
@@ -233,16 +234,16 @@ class MetricTrainer:
 				full_labels.append(labels)
 				full_embeddigns.append(embeddings)
 
-
-			return (full_labels, full_embeddigns)
-
-	def validate(self) -> VerificationMetrics:
-		self.model.eval()
-		with torch.no_grad():
-
-			full_labels, full_embeddigns = self.embed()
 			tensor_embeddings = torch.cat(full_embeddigns)
 			tensor_labels = torch.cat(full_labels)
+
+			return (tensor_labels, tensor_embeddings)
+
+	def validate(self) -> VerificationMetrics:
+		"""Perfomrs validaiton using generate_evaluation_pairs"""
+		self.model.eval()
+		with torch.no_grad():
+			tensor_labels, tensor_embeddings = self.embed()
 
 			distances, actual_matches = generate_evaluation_pairs(
 				tensor_embeddings, tensor_labels, self.num_val_pairs, seed=self.seed
@@ -251,11 +252,10 @@ class MetricTrainer:
 			metrics: VerificationMetrics = evaluate_verification(distances, actual_matches)
 
 			return metrics
-	
+
 	def predict(self, x: torch.Tensor):
+		"""Returns an embedding for any (3,W,H) tensor"""
 		self.model.eval()
 		with torch.no_grad():
-
 			x = x.to(self.device)
 			return self.model(x)
-

@@ -14,7 +14,7 @@ class TripletMarginLoss(nn.Module):
 
                                     L(a, p, n) = max(0, ||z_a - z_p||^2 - ||z_a - z_n||^2 + margin)
 
-                    Args:
+    Args:
                                     margin: Separation margin alpha > 0 enforcing a minimum distance gap between
                                                     positive and negative pairs. Defaults to 0.2.
                                     reduction: Specifies how per-triplet losses are aggregated across the batch:
@@ -22,11 +22,11 @@ class TripletMarginLoss(nn.Module):
                                                     - ``'sum'``: Sum of losses over all M triplets.
                                                     - ``'none'``: Unreduced 1-D tensor of shape ``(M,)``.
 
-                    Raises:
+    Raises:
                                     ValueError: If ``margin <= 0`` or ``reduction`` is not one of
                                                     ``('mean', 'sum', 'none')``.
 
-                    Notes:
+    Notes:
                                     - **Geometric intuition:** The loss encourages the anchor ``z_a`` to be closer to
                                       the same-identity positive ``z_p`` than to the different-identity negative ``z_n``
                                       by at least ``margin``: ``d(a, n) >= d(a, p) + margin``.
@@ -49,7 +49,7 @@ class TripletMarginLoss(nn.Module):
                                       use of *squared* Euclidean distance match the distance definition used in your
                                       triplet miner (e.g., ``mine_semi_hard_triplets``).
 
-                    Example:
+    Example:
                                     >>> criterion = TripletMarginLoss(margin=0.2, reduction="mean")
                                     >>> a = torch.nn.functional.normalize(torch.randn(8, 128), dim=-1)
                                     >>> p = torch.nn.functional.normalize(torch.randn(8, 128), dim=-1)

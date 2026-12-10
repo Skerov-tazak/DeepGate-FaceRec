@@ -1,129 +1,120 @@
-from dataclasses import dataclass
-from PIL import Image
-from src.trainer import MetricTrainer
-from src.data import get_eval_transforms
 import pathlib
+from dataclasses import dataclass
+
 import torch
+from PIL import Image
+
+from src.data import get_eval_transforms
+from src.trainer import MetricTrainer
+
 
 @dataclass
 class SuccessMetrics:
-	
-	tau: float
-	tar: float
-	far: float 
-	frr: float 
-	balanced_accuracy: float 
+    tau: float
+    tar: float
+    far: float
+    frr: float
+    balanced_accuracy: float
+
 
 class SmartGate:
-	def __init__(
-			self,
-			trainer: MetricTrainer):
-		
-		self.trainer = trainer
-		self.authorised_tensor: torch.Tensor # (A,d) tensor with all tensors
-		self.names: list[str]  = [] # translates (1, d) tensors to labels
-		self.transform = get_eval_transforms((128,128))
+    def __init__(self, trainer: MetricTrainer):
 
-	def register_directory(self, batch_size, path: pathlib.Path | str):
-		"""Registers all images from the directory into authorised_tensor and 
-		names. """
-		
-		images: list[torch.Tensor] = []
-		path = pathlib.Path(path)
-		for file in path.iterdir():
-			if file.is_file():
-				raw_image = Image.open(file).convert("RGB")
-				processed: torch.Tensor = self.transform(raw_image).unsqueeze(0)
-				images.append(processed) 
-				self.names.append(file.name.split("0")[0])
+        self.trainer = trainer
+        self.authorised_tensor: torch.Tensor  # (A,d) tensor with all tensors
+        self.names: list[str] = []  # translates (1, d) tensors to labels
+        self.transform = get_eval_transforms((128, 128))
 
-		embedding_list: list[torch.Tensor] = []
-		
-		for current in range(0, len(images), batch_size):
+    def register_directory(self, batch_size, path: pathlib.Path | str):
+        """Registers all images from the directory into authorised_tensor and
+        names.
+        """
 
-			# Take real_batch images together
-			batch = torch.cat(images[current : current + batch_size]) 
+        images: list[torch.Tensor] = []
+        path = pathlib.Path(path)
+        for file in path.iterdir():
+            if file.is_file():
+                raw_image = Image.open(file).convert("RGB")
+                processed: torch.Tensor = self.transform(raw_image).unsqueeze(0)
+                images.append(processed)
+                self.names.append(file.name.split("0")[0])
 
-			# predict all at once 
-			embeddings = self.trainer.predict(batch)
+        embedding_list: list[torch.Tensor] = []
 
-			embedding_list.append(embeddings)
-			# aggregate all into one big tensor
+        for current in range(0, len(images), batch_size):
+            # Take real_batch images together
+            batch = torch.cat(images[current : current + batch_size])
 
-		self.authorised_tensor = torch.cat(embedding_list)
+            # predict all at once
+            embeddings = self.trainer.predict(batch)
 
-	def register_new_image(self, image_path: pathlib.Path | str):
-		image_path = pathlib.Path(image_path)
-		image_tensor = self.image_path_to_tensor(image_path)
-		embedding = self.trainer.predict(image_tensor)
-		self.names.append(image_path.name.split("0")[0])
-		self.authorised_tensor = torch.cat((self.authorised_tensor, embedding), dim=0)
+            embedding_list.append(embeddings)
+            # aggregate all into one big tensor
 
-	def image_path_to_tensor(self, path: pathlib.Path | str) -> torch.Tensor: 
-		"""Returns a full (1,3,Size,Size) tensor"""
+        self.authorised_tensor = torch.cat(embedding_list)
 
-		path = pathlib.Path(path)
-		if path.is_file():
-			raw_image = Image.open(path).convert("RGB")
-			processed: torch.Tensor = self.transform(raw_image).unsqueeze(0)
-			return processed
-		else:
-			raise ValueError
-	
-	def calcuate_smallest_distance(self, embedding: torch.Tensor) -> torch.return_types.min:
-		if embedding.shape[1] != self.authorised_tensor.shape[1]:
-			raise ValueError
+    def register_new_image(self, image_path: pathlib.Path | str):
+        image_path = pathlib.Path(image_path)
+        image_tensor = self.image_path_to_tensor(image_path)
+        embedding = self.trainer.predict(image_tensor)
+        self.names.append(image_path.name.split("0")[0])
+        self.authorised_tensor = torch.cat((self.authorised_tensor, embedding), dim=0)
 
-		distances = torch.sum((self.authorised_tensor - embedding).square(), dim=1, keepdim=False)
-		smallest = torch.min(distances, dim = 0, keepdim=False)
+    def image_path_to_tensor(self, path: pathlib.Path | str) -> torch.Tensor:
+        """Returns a full (1,3,Size,Size) tensor"""
 
-		return smallest
+        path = pathlib.Path(path)
+        if path.is_file():
+            raw_image = Image.open(path).convert("RGB")
+            processed: torch.Tensor = self.transform(raw_image).unsqueeze(0)
+            return processed
+        else:
+            raise ValueError
 
-	def get_closest_match(self, image_path: pathlib.Path | str) -> tuple[float, str]:
-		image_tensor = self.image_path_to_tensor(image_path)
-		embedding = self.trainer.predict(image_tensor)
-		smallest_dist = self.calcuate_smallest_distance(embedding)
+    def calcuate_smallest_distance(self, embedding: torch.Tensor) -> torch.return_types.min:
+        if embedding.shape[1] != self.authorised_tensor.shape[1]:
+            raise ValueError
 
-		return (smallest_dist.values.item(), self.names[smallest_dist.indices])
+        distances = torch.sum(
+            (self.authorised_tensor - embedding).square(), dim=1, keepdim=False
+        )
+        smallest = torch.min(distances, dim=0, keepdim=False)
 
-	
-	def check_access(self, image_path: pathlib.Path | str, tau: float) -> tuple[bool, str]:
-		match = self.get_closest_match(image_path)
+        return smallest
 
-		if match[0] <= tau:
-			return (True, match[1])
-		else:
-			return (False, "Unauthorised")
-	
-	def perform_sweep(self, 
-				   impostor_dmin: list[float], 
-				   authorised_dmin: list[float], 
-				   taus: list[float]) -> list[SuccessMetrics]:
-		
-		result: list[SuccessMetrics] = []
+    def get_closest_match(self, image_path: pathlib.Path | str) -> tuple[float, str]:
+        image_tensor = self.image_path_to_tensor(image_path)
+        embedding = self.trainer.predict(image_tensor)
+        smallest_dist = self.calcuate_smallest_distance(embedding)
 
-		for tau in taus:
+        return (smallest_dist.values.item(), self.names[smallest_dist.indices])
 
-			total_authorised_accepted = sum([x <= tau for x in authorised_dmin])
-			total_impostors_accepted = sum([x <= tau for x in impostor_dmin])
-			tar = float(total_authorised_accepted) / float(len(authorised_dmin))
-			far = float(total_impostors_accepted) / float(len(impostor_dmin))
-			frr = float(1 - tar)
-			balanced_accuracy = float(tar + 1 - far) / 2
+    def check_access(self, image_path: pathlib.Path | str, tau: float) -> tuple[bool, str]:
+        match = self.get_closest_match(image_path)
 
-			metrics = SuccessMetrics(
-				tau=tau,
-				tar=tar,
-				far=far,
-				frr=frr,
-				balanced_accuracy=balanced_accuracy
-				)
+        if match[0] <= tau:
+            return (True, match[1])
+        else:
+            return (False, "Unauthorised")
 
-			result.append(metrics)
+    def perform_sweep(
+        self, impostor_dmin: list[float], authorised_dmin: list[float], taus: list[float]
+    ) -> list[SuccessMetrics]:
 
-		return result
+        result: list[SuccessMetrics] = []
 
+        for tau in taus:
+            total_authorised_accepted = sum([x <= tau for x in authorised_dmin])
+            total_impostors_accepted = sum([x <= tau for x in impostor_dmin])
+            tar = float(total_authorised_accepted) / float(len(authorised_dmin))
+            far = float(total_impostors_accepted) / float(len(impostor_dmin))
+            frr = float(1 - tar)
+            balanced_accuracy = float(tar + 1 - far) / 2
 
+            metrics = SuccessMetrics(
+                tau=tau, tar=tar, far=far, frr=frr, balanced_accuracy=balanced_accuracy
+            )
 
+            result.append(metrics)
 
-
+        return result
