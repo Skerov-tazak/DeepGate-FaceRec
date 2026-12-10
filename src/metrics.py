@@ -12,13 +12,13 @@ class VerificationMetrics:
     """Container for 1:1 biometric verification evaluation metrics.
 
     Attributes:
-            best_accuracy: Highest binary classification accuracy across candidate thresholds.
-            best_threshold: Squared Euclidean distance threshold achieving ``best_accuracy``.
-            eer: Equal Error Rate (operating point where ``FPR == FNR``). Lower is better
-                    (``0.0`` is ideal; ``0.5`` is random guessing).
-            auc: Area Under the ROC Curve (``1.0`` is ideal; ``0.5`` is random guessing).
-            mean_pos_dist: Average squared distance across genuine (same-identity) pairs.
-            mean_neg_dist: Average squared distance across impostor (different-identity) pairs.
+        best_accuracy: Highest binary classification accuracy across candidate thresholds.
+        best_threshold: Squared Euclidean distance threshold achieving ``best_accuracy``.
+        eer: Equal Error Rate (operating point where ``FPR == FNR``). Lower is better
+            (``0.0`` is ideal; ``0.5`` is random guessing).
+        auc: Area Under the ROC Curve (``1.0`` is ideal; ``0.5`` is random guessing).
+        mean_pos_dist: Average squared distance across genuine (same-identity) pairs.
+        mean_neg_dist: Average squared distance across impostor (different-identity) pairs.
     """
 
     best_accuracy: float
@@ -38,33 +38,33 @@ def generate_evaluation_pairs(
     """Generates balanced same-identity and different-identity evaluation pairs.
 
     Args:
-            embeddings: Embedding tensor of shape ``(N, d)``.
-            labels: 1-D tensor of shape ``(N,)`` containing integer identity IDs.
-            num_pairs: Total number of pairs to draw (split evenly into ``num_pairs // 2``
-                    genuine positive pairs and ``num_pairs // 2`` impostor negative pairs).
-                    Must be an even integer ``>= 2``.
-            seed: Random seed for deterministic pair sampling across validation epochs.
+        embeddings: Embedding tensor of shape ``(N, d)``.
+        labels: 1-D tensor of shape ``(N,)`` containing integer identity IDs.
+        num_pairs: Total number of pairs to draw (split evenly into ``num_pairs // 2``
+            genuine positive pairs and ``num_pairs // 2`` impostor negative pairs).
+            Must be an even integer ``>= 2``.
+        seed: Random seed for deterministic pair sampling across validation epochs.
 
     Returns:
-            A tuple ``(distances, actual_matches)``:
-                    - ``distances``: 1-D ``float64`` array of shape ``(num_pairs,)`` containing
-                      pairwise squared Euclidean distances ``||z_i - z_j||^2``.
-                    - ``actual_matches``: 1-D ``int64`` array of shape ``(num_pairs,)`` with
-                      ``1`` for same-identity pairs and ``0`` for different-identity pairs.
+        A tuple ``(distances, actual_matches)``:
+            - ``distances``: 1-D ``float64`` array of shape ``(num_pairs,)`` containing
+              pairwise squared Euclidean distances ``||z_i - z_j||^2``.
+            - ``actual_matches``: 1-D ``int64`` array of shape ``(num_pairs,)`` with
+              ``1`` for same-identity pairs and ``0`` for different-identity pairs.
 
     Raises:
-            ValueError: If input shapes are invalid, ``num_pairs < 2`` or odd, no identity
-                    has at least 2 samples, or fewer than 2 distinct identities exist.
+        ValueError: If input shapes are invalid, ``num_pairs < 2`` or odd, no identity
+            has at least 2 samples, or fewer than 2 distinct identities exist.
 
     Notes:
-            - **Why deterministic pair sampling matters during validation:** Validation datasets
-              with ``N`` images have ``N * (N - 1) / 2`` possible pairs, heavily skewed toward
-              impostors. Drawing a balanced 50/50 subset with a fixed ``seed`` ensures that
-              epoch-to-epoch changes in EER and AUC reflect genuine model improvement rather
-              than random pair resampling noise.
-            - **Why squared Euclidean distance:** For L2-normalized embeddings,
-              ``||z_i - z_j||^2`` lies in ``[0.0, 4.0]`` and matches the distance metric used
-              in ``mine_semi_hard_triplets`` and ``TripletMarginLoss``.
+        - **Why deterministic pair sampling matters during validation:** Validation datasets
+          with ``N`` images have ``N * (N - 1) / 2`` possible pairs, heavily skewed toward
+          impostors. Drawing a balanced 50/50 subset with a fixed ``seed`` ensures that
+          epoch-to-epoch changes in EER and AUC reflect genuine model improvement rather
+          than random pair resampling noise.
+        - **Why squared Euclidean distance:** For L2-normalized embeddings,
+          ``||z_i - z_j||^2`` lies in ``[0.0, 4.0]`` and matches the distance metric used
+          in ``mine_semi_hard_triplets`` and ``TripletMarginLoss``.
     """
     if embeddings.ndim != 2 or labels.ndim != 1 or embeddings.size(0) != labels.size(0):
         raise ValueError(
@@ -121,28 +121,28 @@ def evaluate_verification(
     """Computes biometric verification accuracy, ROC-AUC, and Equal Error Rate (EER).
 
     Args:
-            distances: 1-D array of pairwise distances (smaller = more similar).
-            actual_matches: 1-D binary ground-truth array (``1`` = genuine match,
-                    ``0`` = impostor non-match).
+        distances: 1-D array of pairwise distances (smaller = more similar).
+        actual_matches: 1-D binary ground-truth array (``1`` = genuine match,
+            ``0`` = impostor non-match).
 
     Returns:
-            Populated ``VerificationMetrics`` dataclass.
+        Populated ``VerificationMetrics`` dataclass.
 
     Raises:
-            ValueError: If inputs are empty, have mismatched shapes, or contain only one class.
+        ValueError: If inputs are empty, have mismatched shapes, or contain only one class.
 
     Notes:
-            - **Sign inversion for ROC curves:** ``sklearn.metrics.roc_curve`` expects
-              *similarity scores* where higher values predict the positive class (``1``).
-              Because smaller distances indicate stronger matches, we pass
-              ``scores = -distances``.
-            - **Equal Error Rate (EER):** In biometric verification, False Accept Rate
-              (``FAR == FPR``) measures impostors wrongly accepted, while False Reject Rate
-              (``FRR == FNR = 1 - TPR``) measures authorized users wrongly rejected. EER is
-              the point on the ROC curve where ``FPR == FNR``.
-            - **Exact threshold search:** Evaluating candidate thresholds at the finite
-              decision boundaries produced by ``roc_curve`` (plus a uniform grid fallback)
-              finds the exact threshold maximizing binary accuracy ``(distances <= tau)``.
+        - **Sign inversion for ROC curves:** ``sklearn.metrics.roc_curve`` expects
+          *similarity scores* where higher values predict the positive class (``1``).
+          Because smaller distances indicate stronger matches, we pass
+          ``scores = -distances``.
+        - **Equal Error Rate (EER):** In biometric verification, False Accept Rate
+          (``FAR == FPR``) measures impostors wrongly accepted, while False Reject Rate
+          (``FRR == FNR = 1 - TPR``) measures authorized users wrongly rejected. EER is
+          the point on the ROC curve where ``FPR == FNR``.
+        - **Exact threshold search:** Evaluating candidate thresholds at the finite
+          decision boundaries produced by ``roc_curve`` (plus a uniform grid fallback)
+          finds the exact threshold maximizing binary accuracy ``(distances <= tau)``.
     """
     distances = np.asarray(distances, dtype=np.float64)
     actual_matches = np.asarray(actual_matches, dtype=np.int64)

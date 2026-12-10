@@ -10,6 +10,8 @@ from src.trainer import MetricTrainer
 
 @dataclass
 class SuccessMetrics:
+    """Dataclass for the data (experiments and graphs later from it)."""
+
     tau: float
     tar: float
     far: float
@@ -18,17 +20,17 @@ class SuccessMetrics:
 
 
 class SmartGate:
-    def __init__(self, trainer: MetricTrainer):
+    """Class that does smartgate stuff ()."""
 
+    def __init__(self, trainer: MetricTrainer):
+        """Initialises the class."""
         self.trainer = trainer
         self.authorised_tensor: torch.Tensor  # (A,d) tensor with all tensors
         self.names: list[str] = []  # translates (1, d) tensors to labels
         self.transform = get_eval_transforms((128, 128))
 
-    def register_directory(self, batch_size, path: pathlib.Path | str):
-        """Registers all images from the directory into authorised_tensor and
-        names.
-        """
+    def register_directory(self, batch_size: int, path: pathlib.Path | str) -> None:
+        """Registers all images from the directory into authorised_tensor and names."""
 
         images: list[torch.Tensor] = []
         path = pathlib.Path(path)
@@ -53,7 +55,8 @@ class SmartGate:
 
         self.authorised_tensor = torch.cat(embedding_list)
 
-    def register_new_image(self, image_path: pathlib.Path | str):
+    def register_new_image(self, image_path: pathlib.Path | str) -> None:
+        """Registers one new image."""
         image_path = pathlib.Path(image_path)
         image_tensor = self.image_path_to_tensor(image_path)
         embedding = self.trainer.predict(image_tensor)
@@ -61,7 +64,7 @@ class SmartGate:
         self.authorised_tensor = torch.cat((self.authorised_tensor, embedding), dim=0)
 
     def image_path_to_tensor(self, path: pathlib.Path | str) -> torch.Tensor:
-        """Returns a full (1,3,Size,Size) tensor"""
+        """Returns a full (1,3,Size,Size) tensor."""
 
         path = pathlib.Path(path)
         if path.is_file():
@@ -72,6 +75,7 @@ class SmartGate:
             raise ValueError
 
     def calcuate_smallest_distance(self, embedding: torch.Tensor) -> torch.return_types.min:
+        """Calculates the closest authorised image distance."""
         if embedding.shape[1] != self.authorised_tensor.shape[1]:
             raise ValueError
 
@@ -83,6 +87,7 @@ class SmartGate:
         return smallest
 
     def get_closest_match(self, image_path: pathlib.Path | str) -> tuple[float, str]:
+        """Calculates the closest matching vector and finds its label."""
         image_tensor = self.image_path_to_tensor(image_path)
         embedding = self.trainer.predict(image_tensor)
         smallest_dist = self.calcuate_smallest_distance(embedding)
@@ -90,6 +95,7 @@ class SmartGate:
         return (smallest_dist.values.item(), self.names[smallest_dist.indices])
 
     def check_access(self, image_path: pathlib.Path | str, tau: float) -> tuple[bool, str]:
+        """Decides whether this person is authorised or not."""
         match = self.get_closest_match(image_path)
 
         if match[0] <= tau:
@@ -100,7 +106,7 @@ class SmartGate:
     def perform_sweep(
         self, impostor_dmin: list[float], authorised_dmin: list[float], taus: list[float]
     ) -> list[SuccessMetrics]:
-
+        """Sweeps across Tau values and reports results."""
         result: list[SuccessMetrics] = []
 
         for tau in taus:

@@ -17,6 +17,7 @@ from src.trainer import MetricTrainer
 
 
 def seed_everything(seed: int = 42) -> None:
+    """Does what the name says it does."""
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -50,10 +51,10 @@ CLEAN_TRAIN_DIR.mkdir(exist_ok=True)
 
 
 def make_clean_data(src, dst):
+    """Copies items that satisfy the condition to a safe place."""
     for directory in src.iterdir():
-        if directory.is_dir():
-            if len(list(directory.iterdir())) >= K:
-                shutil.copytree(directory, dst / directory.name, dirs_exist_ok=True)
+        if directory.is_dir() and len(list(directory.iterdir())) >= K:
+            shutil.copytree(directory, dst / directory.name, dirs_exist_ok=True)
 
 
 make_clean_data(TRAIN_DIR, CLEAN_TRAIN_DIR)

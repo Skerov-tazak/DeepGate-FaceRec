@@ -21,15 +21,10 @@
 \title{DeepGate-FaceRec: Open-Set Face Verification via Deep Metric Learning and Online Triplet Mining}
 
 \author{%
-  Firstname Lastname \\
-  Student ID: 12345678 \\
-  Department of Computer Science \\
-  \texttt{student@university.edu} \\
-  \And
-  Partner Firstname Lastname \\
-  Student ID: 87654321 \\
-  Department of Computer Science \\
-  \texttt{partner@university.edu} \\
+  Szymon Stasiak \\
+  Student ID: 469965 \\
+  The Faculty of Mathematics, Informatics and Mechanics of the University of Warsaw \\
+  \texttt{sp.stasiak@student.uw.edu.pl} \\
 }
 
 \begin{document}
@@ -37,7 +32,7 @@
 \maketitle
 
 \begin{abstract}
-Traditional softmax classification heads are constrained to closed-set problem formulations, rendering them ineffective for biometric access systems where enrolled identities dynamically expand without retraining. In this report, we implement and evaluate a deep metric learning framework for open-set face verification simulating an automated smart gate. Using a pretrained convolutional backbone augmented with an $L_2$-normalized embedding projection head, we train the network using vectorised Triplet Margin Loss and online hard negative mining. We analyze the efficacy of different mining strategies (random vs. semi-hard vs. batch-hard) on embedding geometry, report standard biometric verification metrics (False Acceptance Rate, False Rejection Rate, and Equal Error Rate), and demonstrate the simulated gate's decision boundary under varying decision thresholds $\tau$.
+Traditional softmax classification heads are constrained to closed-set problem formulations, rendering them ineffective for biometric access systems where enrolled identities dynamically expand without retraining. In this report, we implement and evaluate a deep metric learning framework for open-set face verification simulating an automated smart gate. Using a pretrained backbone augmented with an embedding projection head, we train the network using Triplet Margin Loss and batch triplet mining. We analyze the efficacy of different mining strategies on embedding geometry, report standard verification metrics and demonstrate the simulated gate's decision boundary under varying decision thresholds.
 \end{abstract}
 
 \section{Introduction}
@@ -47,83 +42,155 @@ Biometric face verification operates as an open-set task: at inference time, que
 	\mathcal{D}(f_\theta(\mathbf{x}_i), f_\theta(\mathbf{x}_j)) < \tau \iff \text{identity}(\mathbf{x}_i) = \text{identity}(\mathbf{x}_j).
 \end{equation}
 
-In this assignment, we design, train, and test this pipeline from scratch using PyTorch and evaluate its deployment in a simulated access gate scenario.
+In this assignment, we design, train, and test this pipeline based on a pre-trained, residual convolutional neural network backbone with an additional L2 sphere projection head. We use PyTorch for training and evaluate the architecture's deployment in a simulated access gate scenario.
 
 \section{Methodology}
 \label{sec:methodology}
+\subsection{Dataset and Data Preparation}
+We used a dataset derived from the Labeled Faces in the Wild (LFW) benchmark, available on Kaggle\cite{dataset_source}. The dataset is first filtered to remove all identities with fewer than 5 or more than 99 images - two fictional characters (Harry Potter and Sherlock Holmes) are removed due to having only 4 images in the dataset. The roughly 4851 satisfactory images were split into three categories: Training (3399), Evaluation (761) and Testing (688). No identity appears in more than one split - this was guaranteed in order to gauge the ability of the architecture to generalize to yet unknown faces. The mean number of images per label was 11.6 in the Training and 12.1 in the Evaluation datasets - but the medians were lower - 7.0 and 8.0 respectively. This is the case because labels clustered tightly around 5-10 occurrences and labels with more than 50 images were scarce. Before training, evaluation or testing the images were transformed. For training the images were randomly flipped across the vertical axis with a probability of $\frac{1}{2}$, cropped to exactly $175$ x $175$ pixels, resized to (3,128,128) tensors via interpolation and furthermore the pixel values were normalized to ImageNet's preferred range. Moreover a slight color jitter was introduced to make the data a bit more diverse. For testing and evaluation only cropping, resizing and normalization were retained.
 
 \subsection{Embedding Architecture}
-We adopt a lightweight pretrained backbone (e.g., ResNet-18) and replace the final classification layer with a linear projection layer mapping to embedding dimension $d=128$. Embeddings are constrained to a unit hypersphere via $L_2$ normalization:
+We adopt a lightweight backbone that is already capable of reasonably interpreting (3,H,W) image tensors: a pretrained ImageNet ResNet-18. However, we replace the final classification layer with a linear projection layer mapping to embedding dimension $d=128$. Embeddings are constrained to a unit hypersphere via $L_2$ normalization:
 \begin{equation}
 	\mathbf{z} = \frac{f_\theta(\mathbf{x})}{\|f_\theta(\mathbf{x})\|_2 + \epsilon}.
 \end{equation}
 
 \subsection{Identity-Aware Batch Sampling ($P \times K$ Sampler)}
-Standard uniform batch sampling yields batches where most negative pairs are trivially distant. To ensure every batch contains both positive and negative pairs for every sampled subject, we implement a $P \times K$ identity sampler that draws $P$ distinct identities, each represented by $K$ unique face images, producing batch size $B = P \cdot K$.
+Standard uniform batch sampling yields batches where many images lack a positive pair. To ensure every batch contains both positive and negative pairs for every sampled subject, we implement a $P \times K$ identity sampler that randomly draws $P$ distinct labels, each represented by $K$ unique face images, producing batch size $B = P \cdot K$. Due to dataset constraints, $K <= 5$ was chosen, as it allowed for batches without duplicate images. The $P$ labels were drawn from a uniform distribution each batch - yielding roughly the same representation of each identity in the overall training.
 
 \subsection{Triplet Margin Loss}
+In order to correctly train the network to understand differences between faces as distance between points on an $L_2$ hypersphere, a triplet loss based training method was used. Within each batch, a certain number of  triplets of images were considered: An anchor, a positive pair and a negative pair. Their embeddings were calculated and let us call them "$\mathbf{z}$". The definition of the triplet loss is as follows:
 Given an anchor $\mathbf{z}_a$, positive $\mathbf{z}_p$, and negative $\mathbf{z}_n$, the margin loss is formulated as:
 \begin{equation}
 	\mathcal{L}(a, p, n) = \max\left(0, \|\mathbf{z}_a - \mathbf{z}_p\|_2^2 - \|\mathbf{z}_a - \mathbf{z}_n\|_2^2 + \alpha\right),
 \end{equation}
-where $\alpha > 0$ defines the enforced separation margin.
+where $\alpha > 0$ defines the enforced separation margin. For training, the averaged loss across all chosen triplets was used as the total loss.
+
+Consider an active triplet and the differential of the loss with respect to each embedding:
+
+\begin{equation}
+\frac{\partial \mathcal{L}}{\partial \mathbf{z}_a} = 2(\mathbf{z}_n - \mathbf{z}_p),\frac{\partial \mathcal{L}}{\partial \mathbf{z}_p} = 2(\mathbf{z}_p - \mathbf{z}_a), \frac{\partial \mathcal{L}}{\partial \mathbf{z}_n} = 2(\mathbf{z}_a - \mathbf{z}_n)
+\end{equation}
+
+\begin{equation}
+\text{Therefore if }\mathbf{z} = \frac{\mathbf{x}}{\|\mathbf{x}\|}:
+\frac{\partial \mathcal{L}}{\partial \mathbf{x}} = \frac{(\mathbf{I} - \mathbf{z}\mathbf{z^{T}})}{\|\mathbf{x}\|} \frac{\partial \mathcal{L}}{\partial \mathbf{z}}
+\end{equation}
+
+The loss for inactive triplets is obviously 0. Notice that $\frac{\partial \mathcal{L}}{\partial \mathbf{x}}$ is a projection along the sphere. This is exactly what we mean by normalization to the hypersphere.
 
 \subsection{Online Triplet Mining}
-Within each $P \times K$ batch, we construct the pairwise squared Euclidean distance matrix $\mathbf{D} \in \mathbb{R}^{B \times B}$. We implement and compare:
+The way to choose triplets for loss calculation within each batch is not trivial and different methods yield different results. First we construct the pairwise squared Euclidean distance matrix $\mathbf{D} \in \mathbb{R}^{B \times B}$ representing the distances between any pair of embeddings. We then implement and compare:
 \begin{enumerate}
-	\item \textbf{Random Triplet Mining}: Uniformly sampling valid $(a, p, n)$ combinations.
-	\item \textbf{Batch-Semi-Hard Mining}: Negatives satisfying $\|\mathbf{z}_a - \mathbf{z}_p\|_2^2 < \|\mathbf{z}_a - \mathbf{z}_n\|_2^2 < \|\mathbf{z}_a - \mathbf{z}_p\|_2^2 + \alpha$.
+	\item \textbf{Random Triplet Mining}: Uniformly sampling valid $(a, p, n)$ combinations - one random valid negative is chosen for each anchor, positive pair.
+	\item \textbf{Batch-Semi-Hard Mining}: Negatives satisfying $\|\mathbf{z}_a - \mathbf{z}_p\|_2^2 < \|\mathbf{z}_a - \mathbf{z}_n\|_2^2 < \|\mathbf{z}_a - \mathbf{z}_p\|_2^2 + \alpha$. Similarly, for every anchor - positive pair there can exist many negatives that satisfy the condition. Only the hardest one was chosen. The number of triplets is equal to the number of valid anchor - positive pairs with any negative, as a fallback to hard mining is used if none falls into the band. In the experiments $\alpha = 0.2$ was used as the margin.
 	\item \textbf{Batch-Hard Mining}: The hardest valid positive and negative per anchor:
 	\begin{equation}
 		p^* = \arg\max_{p \in \mathcal{P}_a} \mathcal{D}(\mathbf{z}_a, \mathbf{z}_p), \quad n^* = \arg\min_{n \in \mathcal{N}_a} \mathcal{D}(\mathbf{z}_a, \mathbf{z}_n).
 	\end{equation}
+    This method yields the fewest triplets - only one per anchor.
 \end{enumerate}
+
+The results show that semi-hard and random mining methods converge to the same level, albeit the semi-hard method shrinks the loss faster in the first few epochs. In the batch hard miner the loss is stuck at $L_{loss} = 0.2 = \alpha$, the active ratio at 1.0, and the margin at 0.003. The issue is that many hardest negatives could be irrelevant noise - diluting useful information. The embeddings fall into one tiny region because shrinking all distances to zero is the cheapest way to minimize loss in the face of contradictory demands. Despite this AUC still rose to 0.84. This happens because the AUC only measures whether same label pairs are closer than different label pairs, even if all are still extremely close to each other on the sphere.
+
+\subsection{Training Setup}
+PyTorch is used for training the network. AdamW is deployed as the optimizer with two different learning rates for the backbone and the projection head, $lr_{head} = 10^{-3}$ and $lr_{backbone} = 10^{-4}$ respectively. Classes per batch $P = 20$ and images per class $K = 4$. Training was run for 20 epochs at seed = 42 and the loss margin $\alpha = 0.2$.
 
 \section{Experimental Results}
 \label{sec:experiments}
 
-\subsection{Verification Performance}
-We evaluate open-set pair verification on held-out test identities. Table~\ref{tab:verification_metrics} compares model performance across mining regimes.
+\subsection{Evaluation Method}
+10,000 pairs are drawn from the dataset, where 5000 of them are of images of the same class and 5000 are of images of a different class. The distances between pair items are computed and then a  threshold is chosen such that the classification accuracy is best. The margin is defined as mean different label distance minus mean same label distance - quantifying how well the network separates different classes.
 
+\subsection{Exact Results}
+Table~\ref{tab:verification_metrics} compares model performance across mining regimes, while Figure~\ref{fig:grid_per_epoch} presents the train loss and active triplets ratio along with validation metrics depending on the epoch. Random and semi-hard are within sampling noise of each other.
 \begin{table}[h]
-  \caption{Open-set face verification metrics across mining strategies.}
+  \caption{Open-set face verification metrics across mining strategies. }
   \label{tab:verification_metrics}
   \centering
-  \begin{tabular}{lcccc}
+  \begin{tabular}{lccccc}
 	\toprule
-	  Mining Strategy & AUC (\%) & EER (\%) & ACCURACY (\%) & MARGIN & EPOCH \\
+    Mining Strategy & AUC (\%) & EER (\%) & ACCURACY (\%) & MARGIN & EPOCH \\
 	\midrule
 	  Untrained Backbone & 76.9 & 30.2 & 70.1 & 0.22 & 0 \\
-	  Random Triplet	 & 0.00 & 0.00 & 0.00 & 0.00 & 0 \\
-	  Semi-Hard Mining	 & 93.1 & 7.9  & 87.6 & 1.00 & 10 \\
-	  Batch-Hard Mining  & \textbf{84.0} & \textbf{24.1}  & \textbf{76.1} & \textbf{0.003} & \textbf{20} \\
+	  Random Triplet	 & \textbf{94.3} & 12.6 & \textbf{87.6} & 0.88 & 15 \\
+	  Semi-Hard Mining	 & 94.0 & \textbf{12.7}  & \textbf{87.6} & \textbf{1.00} & \textbf{10} \\
+	  Batch-Hard Mining  & 84.0 & 24.1  & 76.1 & 0.003 & 20 \\
 	\bottomrule
   \end{tabular}
 \end{table}
 
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=1\linewidth]{charts/epoch_stats_grid.png}
+    \caption{Semi-hard and random mining clearly outperformed batch-hard mining in all metrics}
+    \label{fig:grid_per_epoch}
+\end{figure}
+
 \subsection{Embedding Space Geometry}
-Figure~\ref{fig:embeddings} depicts UMAP projections of face identities before and after training, illustrating the formation of compact identity clusters.
+Figure~\ref{fig:embeddings} depicts t-SNE projections of the $128$ dimensional identity space onto a two dimensional space preserving local neighborhoods. Face identities before and after training, illustrating the formation of clusters. Silhoutte score rose from -0.066 to 0.141 after training.
 
 \begin{figure}[h]
   \centering
-  \fbox{\rule[-.5cm]{0cm}{4cm} \rule[-.5cm]{11cm}{0cm}} % Replace with: \includegraphics[width=0.85\linewidth]{figures/umap_clusters.png}
-  \caption{UMAP visualization of test identity embeddings: (Left) Initial pretrained weights, (Right) After metric training with batch-hard mining.}
+ \includegraphics[width=0.75\linewidth]{charts/tsne_before_after.png}
+  \caption{t-SNE visualization of Evaluation embeddings: (Left) Initial pretrained weights, (Right) After metric training with batch-semi-hard mining.}
   \label{fig:embeddings}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \begin{minipage}[b]{0.40\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{charts/roc_curves.png}
+        \caption{ROC curves on validation.}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[b]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{charts/pair_distance_histogram.png}
+        \caption{Evaluation distance histogram.}
+    \end{minipage}
+    \label{fig:all_metrics_tau}
 \end{figure}
 
 \section{Smart Gate Simulation}
 \label{sec:smartgate}
-In the simulated gate scenario, authorized staff identities are enrolled into an in-memory gallery. We sweep the decision threshold $\tau \in [0, 2]$ to examine the trade-off between False Rejection Rate (staff denied entry) and False Acceptance Rate (intruders granted access).
+In the simulated gate scenario, authorized staff are enrolled into an in-memory gallery. We sweep the decision threshold $\tau \in [0.05, 1.60]$ to examine the trade-off between False Rejection Rate (staff denied entry) and False Acceptance Rate (intruders granted access). The experiments showed that at its current state, the architecture could not be reliably used to implement a Smart Gate access point. At maximum balanced accuracy (permissive gate) $\tau = 0.76$, FAR = $29.4\%$ and TAR = $62.2\%$, which means that the gate fails about 34\% of the time. Making sure that the gate only lets impostors in 5\% of the time (at $\tau = 0.55$) causes TAR to drop to $21.5\%$ - which means the gate works properly on authorized staff only $\frac{1}{5}$ of the time.  Despite the fact that only 32 staff were officially enrolled as authorized, the one to many comparison introduced a classic statistical problem with the Family-Wise Error Rate. If the probability of an impostor vector being within $\tau$ distance of any single authorized vector is $p$, then the chance of at least one false positive when comparing to $m$ vectors is $1 - (1-p)^m$. For example, at 32 images and $1\%$ misidentification rate, we have a FWER of $27.5\%$. Our FAR is approximately FWER, with $p$ depending on $\tau$.  Moreover, roughly $57.5\%$ of the authorized staff were misindentified and the closest gallery photo belonged to a different staff member. This means that over half the time the embedding did not land closest to embeddings of the same label - but instead found a different, closer match. For these reasons the system has great difficulty distinguishing between authorized and unauthorized images. Furthermore, the second effect shows that in our current architecture the trade-off between FAR and TAR is coarse, as the clustering is not tight enough and does not allow for a good compromise - reaching only $66\%$ balanced accuracy. However, the design overall did perform much better than chance and did show a desirable trend in classification and authorization. The main possible bottlenecks to explore are identified as the size of the pretrained backbone, the size of the dataset, the number of images per class and the amount of compute.
+
+\begin{figure}[htbp]
+    \centering
+    \begin{minipage}[b]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{charts/gate_dmin_histogram.png}
+        \caption{Minimum distance to any authorized embedding}
+    \end{minipage}
+    \hfill
+    \begin{minipage}[b]{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{charts/gate_tau_tradeoff.png}
+        \caption{TAR, FAR and Balanced Accuracy as graphs of $\tau$.}
+    \end{minipage}
+    \label{fig:all_metrics_tau}
+\end{figure}
 
 \section{Conclusion and Discussion}
 \label{sec:conclusion}
-We showed that metric embedding learning coupled with hard negative mining significantly outperforms naive representation transfer. Future work includes testing angular margins (e.g., ArcFace) and evaluating robustness to extreme illumination shifts.
+We show that semi-hard batch mining and random mining clearly outperform batch-hard mining on our dataset. We also note that there was little difference between semi-hard and random online mining - and the gap between batch-hard mining and other approaches was due to training collapse in the batch-hard case. On larger architectures semi-hard mining could prove more vital, as it showed faster learning in the initial epochs - and thus could achieve similar results with less compute than random mining. However neither method is shown as directly superior in our experiments.
+
+Data suggests that this exact architecture could not be used for an implementation of a Smart Access Gate. The architecture does not work robustly for this problem but the approach does show a promising direction. Together with a bigger pretrained model and more data, a similar network likely could be used to create an access gate system. Adding more images per class in enrollment and comparing to their centroids instead of to the closest image could improve the situation. Similarly, a K-closest neighbors approach where the class chosen is that which has at least K neighbors within tau, allowing for the reduction of $\alpha$ could be considered. Furthermore new images could be added during daily use of the gate - fine tuning the authorized dataset towards every single authorized person and allowing for gradual absorption of changes in appearance.
 
 \begin{ack}
-State any external libraries used beyond standard course materials, as well as declarations regarding Generative AI assistance in code debugging or writing.
+\textbf{Libraries Used:} PyTorch, SciKitLearn, numpy.
+
+\textbf{Generative AI:} Generative AI (Claude Code and online chat Gemini) were used for consultation, brainstorming, explanation, boilerplate plotting, compilation errors debugging as well as auditing and improving code structure by giving advice on library semantics.
 \end{ack}
 
 \bibliographystyle{plainnat}
-\bibliography{references}
 
+\begin{thebibliography}{999}
+\bibitem{dataset_source}
+  The source of the images,
+  \emph{Kaggle: https://www.kaggle.com/datasets/jessicali9530/lfw-dataset}.
+  Jessica Li, 2017.
+\end{thebibliography}
 \end{document}

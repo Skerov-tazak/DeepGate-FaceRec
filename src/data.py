@@ -23,21 +23,21 @@ def get_train_transforms(
     """Returns data augmentation transforms for training face embeddings.
 
     Args:
-                                                                    image_size: Target ``(height, width)`` for model input. Defaults to ``(128, 128)``.
+        image_size: Target ``(height, width)`` for model input. Defaults to ``(128, 128)``.
 
     Returns:
-                                                                    Composed torchvision transform pipeline producing normalized ``(3, H, W)`` tensors.
+        Composed torchvision transform pipeline producing normalized ``(3, H, W)`` tensors.
 
     Notes:
-                                                                    - **Why horizontal flips are safe here:** Unlike digit or text classification, human
-                                                                      faces are approximately bilaterally symmetric—a horizontally flipped face still
-                                                                      belongs to the same identity, effectively doubling pose variety.
-                                                                    - **Gentle photometric jitter:** ``ColorJitter(brightness=0.1, contrast=0.1)``
-                                                                      simulates mild camera exposure and lighting shifts without distorting skin tones
-                                                                      or facial geometry.
-                                                                    - **ImageNet statistics:** Normalizing with ``IMAGENET_MEAN`` and ``IMAGENET_STD``
-                                                                      aligns input pixel distributions with pretrained ``resnet18`` and
-                                                                      ``mobilenet_v3_small`` backbones.
+        - **Why horizontal flips are safe here:** Unlike digit or text classification, human
+          faces are approximately bilaterally symmetric—a horizontally flipped face still
+          belongs to the same identity, effectively doubling pose variety.
+        - **Gentle photometric jitter:** ``ColorJitter(brightness=0.1, contrast=0.1)``
+          simulates mild camera exposure and lighting shifts without distorting skin tones
+          or facial geometry.
+        - **ImageNet statistics:** Normalizing with ``IMAGENET_MEAN`` and ``IMAGENET_STD``
+          aligns input pixel distributions with pretrained ``resnet18`` and
+          ``mobilenet_v3_small`` backbones.
     """
     flipper = transforms.RandomHorizontalFlip(0.5)
     jitterer = transforms.ColorJitter(0.1, 0.1)
@@ -55,14 +55,14 @@ def get_eval_transforms(
     """Returns deterministic preprocessing transforms for validation, gallery, and probe.
 
     Args:
-                                                                    image_size: Target ``(height, width)`` for model input. Defaults to ``(128, 128)``.
+        image_size: Target ``(height, width)`` for model input. Defaults to ``(128, 128)``.
 
     Returns:
-                                                                    Composed torchvision transform pipeline producing normalized ``(3, H, W)`` tensors.
+        Composed torchvision transform pipeline producing normalized ``(3, H, W)`` tensors.
 
     Notes:
-                                                                    - **Determinism:** Random augmentations are omitted so gallery templates and probe
-                                                                      queries map to reproducible points on the embedding hypersphere.
+        - **Determinism:** Random augmentations are omitted so gallery templates and probe
+          queries map to reproducible points on the embedding hypersphere.
     """
 
     croper = transforms.CenterCrop(175)
@@ -76,11 +76,11 @@ def build_identity_index_map(dataset: _HasTargets) -> dict[int, list[int]]:
     """Builds a mapping from identity class label to sample indices in the dataset.
 
     Args:
-                                                                    dataset: Any dataset (such as ``torchvision.datasets.ImageFolder``) exposing
-                                                                                                                                    integer identity labels in ``dataset.targets``.
+        dataset: Any dataset (such as ``torchvision.datasets.ImageFolder``) exposing
+            integer identity labels in ``dataset.targets``.
 
     Returns:
-                                                                    Dictionary mapping ``identity_id -> list[dataset_index]``.
+        Dictionary mapping ``identity_id -> list[dataset_index]``.
     """
     result = {}
 
@@ -99,28 +99,28 @@ class PKBatchSampler(Sampler[list[int]]):
     Produces batches of size ``P * K``.
 
     Args:
-                                                                    identity_to_indices: Mapping from identity ID to non-empty sample index list.
-                                                                    p: Number of distinct identities per batch (must be ``> 1``).
-                                                                    k: Number of images sampled per identity (must be ``> 1``).
-                                                                    batches_per_epoch: Number of batches to yield per epoch. If ``None``,
-                                                                                                                                    defaults to ``max(1, len(identity_to_indices) // p)``.
-                                                                    seed: Optional random seed for reproducible batch sampling.
+        identity_to_indices: Mapping from identity ID to non-empty sample index list.
+        p: Number of distinct identities per batch (must be ``> 1``).
+        k: Number of images sampled per identity (must be ``> 1``).
+        batches_per_epoch: Number of batches to yield per epoch. If ``None``,
+            defaults to ``max(1, len(identity_to_indices) // p)``.
+        seed: Optional random seed for reproducible batch sampling.
 
     Raises:
-                                                                    ValueError: If ``p <= 1``, ``k <= 1``, ``batches_per_epoch <= 0``, fewer than ``p``
-                                                                                                                                    identities are available, or any identity has an empty index list.
+        ValueError: If ``p <= 1``, ``k <= 1``, ``batches_per_epoch <= 0``, fewer than ``p``
+            identities are available, or any identity has an empty index list.
 
     Notes:
-                                                                    - **Why standard random shuffling fails for triplet mining:** With thousands of
-                                                                      identities, a uniform random batch of size 32 almost never contains two photos of
-                                                                      the same person.
-                                                                    - **Sampling with vs. without replacement:** If an identity has at least ``K``
-                                                                      images, ``K`` distinct images are drawn without replacement. If an identity has
-                                                                      fewer than ``K`` images (e.g., long-tail datasets where some people have only 1-2
-                                                                      photos), images are sampled *with* replacement so the batch shape remains fixed
-                                                                      at ``P * K``.
-                                                                    - **Usage with PyTorch ``DataLoader``:** Pass this sampler via ``batch_sampler=...``
-                                                                      (and leave ``batch_size``, ``shuffle``, and ``drop_last`` at their defaults).
+        - **Why standard random shuffling fails for triplet mining:** With thousands of
+          identities, a uniform random batch of size 32 almost never contains two photos of
+          the same person.
+        - **Sampling with vs. without replacement:** If an identity has at least ``K``
+          images, ``K`` distinct images are drawn without replacement. If an identity has
+          fewer than ``K`` images (e.g., long-tail datasets where some people have only 1-2
+          photos), images are sampled *with* replacement so the batch shape remains fixed
+          at ``P * K``.
+        - **Usage with PyTorch ``DataLoader``:** Pass this sampler via ``batch_sampler=...``
+          (and leave ``batch_size``, ``shuffle``, and ``drop_last`` at their defaults).
     """
 
     def __init__(
